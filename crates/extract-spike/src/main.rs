@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use extract_spike::{COMPRESSORS, FS_AT, flash, squashfs, unpack};
+use extract_spike::{COMPRESSORS, FS_AT, binary_ish_from, flash, squashfs, uefi, unpack};
 
 fn ms(d: Duration) -> String {
     format!("{:.1}", d.as_secs_f64() * 1000.0)
@@ -50,6 +50,34 @@ fn main() {
         );
         results.push(format!("{:?}_ms={}", id, ms(took)).to_lowercase());
     }
+
+    // Firmware shaped and sized like OVMF's: 100 drivers, 14 MiB of them,
+    // none alike,
+    // in a volume LZMA-compressed inside another, behind a descriptor.
+    let drivers: Vec<(String, Vec<u8>)> = (0..100)
+        .map(|i| {
+            (
+                format!("Driver{i}Dxe"),
+                binary_ish_from(140 * 1024 + i * 97, 100 + i as u64),
+            )
+        })
+        .collect();
+    let bios = uefi::build::compact(&drivers, 0x80_0000, 0xF0_0000);
+    let mut image = vec![0xFF_u8; 0x80_0000];
+    image.extend_from_slice(&bios);
+    let start = Instant::now();
+    let report = uefi::walk(&image);
+    let took = start.elapsed();
+    let named = report.files().iter().filter(|f| f.ui.is_some()).count();
+    correct &= named == 100 && report.problems.is_empty();
+    println!(
+        "UEFI: {} byte image, {} decompressed, {named} drivers named, {} problems, walked in {} ms",
+        image.len(),
+        report.decompressed,
+        report.problems.len(),
+        ms(took)
+    );
+    results.push(format!("uefi_ms={}", ms(took)));
 
     println!(
         "RESULT os={} arch={} correct={} {}",

@@ -1417,8 +1417,10 @@ name = "extract-spike"
 version = "0.24.1"
 dependencies = [
  "backhand",
+ "crc32fast",
  "efi-compress",
  "inspect",
+ "liblzma",
 ]
 
 [[package]]

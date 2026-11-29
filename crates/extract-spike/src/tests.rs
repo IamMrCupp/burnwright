@@ -16,7 +16,7 @@ fn name(id: Compressor) -> &'static str {
 /// What `work` did with one bad input: answered, or panicked. The slowest
 /// answer is kept too: a hang on bad input is as bad as a crash.
 #[derive(Debug, Default)]
-struct Tally {
+pub(crate) struct Tally {
     ok: usize,
     err: usize,
     panics: Vec<String>,
@@ -29,7 +29,11 @@ struct Tally {
 }
 
 impl Tally {
-    fn run<T>(&mut self, label: impl Fn() -> String, work: impl FnOnce() -> Result<T, String>) {
+    pub(crate) fn run<T>(
+        &mut self,
+        label: impl Fn() -> String,
+        work: impl FnOnce() -> Result<T, String>,
+    ) {
         let start = Instant::now();
         match catch_unwind(AssertUnwindSafe(work)) {
             Ok(Ok(_)) => self.ok += 1,
@@ -50,7 +54,7 @@ impl Tally {
         self.slowest = self.slowest.max(start.elapsed());
     }
 
-    fn check(&self, what: &str) {
+    pub(crate) fn check(&self, what: &str) {
         println!(
             "{what}: {} read, {} refused, {} panics, {} known Windows UTF-8 panics, slowest {:?}",
             self.ok,

@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Throwaway: do backhand and patina_ffs build, link and unpack on every platform burnwright ships on? (#184)"
+description = "Throwaway: do backhand, efi-compress and a UEFI walker build, link and read on every platform burnwright ships on? (#184)"
 publish = false
 
 [dependencies]
@@ -28,3 +28,8 @@ backhand = { version = "=0.25.5", default-features = false, features = [
 # EFI/Tiano decompression, the part of a UEFI reader that would be hard to
 # write: a port of EDK2's Decompress.c.
 efi-compress = "=0.2.0"
+# Already in the tree through flate2: checks CRC32 GUID-defined sections.
+crc32fast = "=1.5.4"
+# Already in the tree through backhand: builds the LZMA sections the UEFI
+# tests and timings read back. No `bindgen`, its default, which isn't.
+liblzma = { version = "=0.4.9", default-features = false, features = ["static"] }

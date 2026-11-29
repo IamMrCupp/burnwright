@@ -5,6 +5,8 @@
 
 use std::io::{Cursor, Read};
 
+pub mod uefi;
+
 use backhand::compression::{CompressionOptions, Compressor, Lz4};
 use backhand::{FilesystemCompressor, FilesystemReader, FilesystemWriter, InnerNode, NodeHeader};
 
@@ -68,7 +70,13 @@ pub fn text(len: usize) -> Vec<u8> {
 /// Something that compresses about as well as a router's root filesystem
 /// (around 3:1): 1 KiB of noise, then 2 KiB of text, over and over.
 pub fn binary_ish(len: usize) -> Vec<u8> {
-    let noise = pseudo_random(len / 3 + 1024, 7);
+    binary_ish_from(len, 7)
+}
+
+/// [`binary_ish`] with its own noise, so two of them don't compress into
+/// each other.
+pub fn binary_ish_from(len: usize, seed: u64) -> Vec<u8> {
+    let noise = pseudo_random(len / 3 + 1024, seed);
     let words = text(2048);
     let mut out = Vec::with_capacity(len + 3072);
     for chunk in noise.chunks(1024) {

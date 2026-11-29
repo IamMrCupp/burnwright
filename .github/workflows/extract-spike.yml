@@ -2,7 +2,8 @@ name: Extract spike
 
 # Throwaway, for #184: do backhand (SquashFS) and efi-compress (EFI/Tiano)
 # build, link and unpack on every platform burnwright ships on, next to the
-# scanner, and what do they cost? Lives on this branch only and is never
+# scanner, and what do they cost? Also a read-only UEFI walker on top of
+# efi-compress: no panics on bad input, and how long a walk takes. Lives on this branch only and is never
 # merged.
 
 on:
@@ -42,14 +43,14 @@ jobs:
             echo "no pkg-config"
           fi
       # Dev profile, so a panic unwinds and the tests can count them.
-      - name: Tests (scan finds it, backhand unpacks it; no panic on cut-off, damaged or noisy input)
+      - name: Tests (scan finds it, backhand unpacks it, the UEFI walker reads it; no panic on cut-off, damaged or noisy input)
         run: cargo test -p extract-spike -- --nocapture
       - name: Release build, cold
         run: |
           start=$(date +%s)
           cargo build --release -p extract-spike
           echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
-      - name: Unpack timings
+      - name: Unpack and walk timings
         run: |
           ext=""; [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
           "target/release/extract-spike$ext" | tee spike.out
