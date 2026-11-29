@@ -1,0 +1,88 @@
+name: Extract spike
+
+# Throwaway, for #184: do backhand (SquashFS) and efi-compress (EFI/Tiano)
+# build, link and unpack on every platform burnwright ships on, next to the
+# scanner, and what do they cost? Lives on this branch only and is never
+# merged.
+
+on:
+  push:
+    branches: [chore/extract-build-spike]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    name: extract · ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The same four runners the app is built on (ci.yml).
+        os: [macos-15, macos-15-intel, ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      # No Rust cache and no apt packages, on purpose: the build time below
+      # is a cold one, and a missing system package shows up as a failure.
+      - name: Toolchain and what the runner already has
+        run: |
+          rustc -vV
+          if command -v pkg-config >/dev/null; then
+            echo "pkg-config liblzma: $(pkg-config --modversion liblzma 2>&1 || true)"
+            echo "pkg-config libzstd: $(pkg-config --modversion libzstd 2>&1 || true)"
+          else
+            echo "no pkg-config"
+          fi
+      # Dev profile, so a panic unwinds and the tests can count them.
+      - name: Tests (scan finds it, backhand unpacks it; no panic on cut-off, damaged or noisy input)
+        run: cargo test -p extract-spike -- --nocapture
+      - name: Release build, cold
+        run: |
+          start=$(date +%s)
+          cargo build --release -p extract-spike
+          echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+      - name: Unpack timings
+        run: |
+          ext=""; [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
+          "target/release/extract-spike$ext" | tee spike.out
+      - name: Size and linked libraries
+        run: |
+          ext=""; [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
+          bin="target/release/extract-spike$ext"
+          base="target/release/baseline$ext"
+          size=$(wc -c < "$bin" | tr -d ' ')
+          base_size=$(wc -c < "$base" | tr -d ' ')
+          echo "extract-spike: $size bytes, baseline (scanner only): $base_size bytes, unpacking adds $(( size - base_size ))"
+          echo "--- linked libraries ---"
+          case "$RUNNER_OS" in
+            macOS) otool -L "$bin" | tee linked.out ;;
+            Linux) ldd "$bin" | tee linked.out ;;
+            Windows)
+              if command -v objdump >/dev/null; then
+                objdump -p "$bin" | grep 'DLL Name' | tee linked.out
+              else
+                echo "no objdump on this runner" | tee linked.out
+              fi ;;
+          esac
+          # Anything beyond the system's own libraries would have to ship
+          # with the app. xz and zstd are meant to be linked in.
+          if grep -i -E 'lzma|zstd|lz4|bz2|homebrew|/usr/local' linked.out; then
+            echo "::error::the binary depends on a compression library the user may not have"
+            exit 1
+          fi
+          {
+            echo "### ${{ matrix.os }}"
+            echo '```'
+            grep '^RESULT' spike.out
+            echo "build_seconds=$BUILD_SECONDS size=$size baseline=$base_size added=$(( size - base_size ))"
+            cat linked.out
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
