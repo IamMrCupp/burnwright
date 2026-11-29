@@ -76,7 +76,12 @@ fn the_scanner_finds_each_filesystem_and_backhand_unpacks_it() {
         );
 
         let unpacked = unpack(&image, found.offset).unwrap();
-        assert_eq!(unpacked.files, contents(1), "{}", name(id));
+        // Names first: a failure prints four names, not 300 KiB of bytes.
+        let names =
+            |files: &[(String, Vec<u8>)]| files.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>();
+        let expected = contents(1);
+        assert_eq!(names(&unpacked.files), names(&expected), "{}", name(id));
+        assert!(unpacked.files == expected, "{}: contents differ", name(id));
         assert!(
             unpacked.dirs.iter().any(|d| d == "var/empty"),
             "{:?}",

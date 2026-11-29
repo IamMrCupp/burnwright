@@ -152,11 +152,18 @@ pub fn unpack(image: &[u8], offset: u64) -> Result<Unpacked, String> {
         .map_err(|e| e.to_string())?;
     let mut out = Unpacked::default();
     for node in fs.files() {
+        // backhand builds each path as a `PathBuf`, so on Windows its parts
+        // are joined with `\`. Taken apart and joined with `/` here, the way
+        // the filesystem itself spells them.
         let path = node
             .fullpath
-            .to_string_lossy()
-            .trim_start_matches('/')
-            .to_string();
+            .components()
+            .filter_map(|part| match part {
+                std::path::Component::Normal(name) => Some(name.to_string_lossy()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("/");
         match &node.inner {
             InnerNode::File(file) => {
                 let mut data = Vec::new();
