@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.24.1](https://github.com/IamMrCupp/burnwright/compare/v0.24.0...v0.24.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **stream:** hide a path inside a known folder as one path, not [hidden][hidden] ([bacc66e](https://github.com/IamMrCupp/burnwright/commit/bacc66eac223bbc5388956d93df60adf487ea7a2))
+* **ui:** scroll the log to its newest line before the paint, so WebKit draws it after hide paths changes ([935f3b4](https://github.com/IamMrCupp/burnwright/commit/935f3b4a717f7462ea655b683fe63a1f447d3acc))
+
 ## [0.24.0](https://github.com/IamMrCupp/burnwright/compare/v0.23.1...v0.24.0) (2026-11-28)
 
 
