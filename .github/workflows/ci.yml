@@ -173,10 +173,13 @@ jobs:
           path: bundles
       - name: Refresh the package lists
         run: sudo apt-get update
+      # By name, not the first one found: since Tauri 2.13 the artifact also
+      # carries the bundler's own linuxdeploy AppImage, and which of the two
+      # `find` meets first depends on the runner.
       - name: Verify the .deb and the AppImage
         run: |
-          deb="$(find bundles -type f -name '*.deb' -print -quit)"
-          appimage="$(find bundles -type f -name '*.AppImage' -print -quit)"
+          deb="$(find bundles -type f -name 'burnwright_*.deb' -print -quit)"
+          appimage="$(find bundles -type f -name 'burnwright_*.AppImage' -print -quit)"
           if [ -z "$deb" ] || [ -z "$appimage" ]; then
             echo "the artifact has no .deb or no AppImage:"
             find bundles -maxdepth 6 | head -n 60
