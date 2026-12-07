@@ -15,6 +15,11 @@ updates:
     groups:
       cargo-minor-patch:
         update-types: [minor, patch]
+    # `windows` follows Tauri's pin (see crates/engine/Cargo.toml). Ahead of
+    # Tauri it doesn't replace the copy Tauri builds, it adds a second one.
+    # Bump it by hand, in the change that moves Tauri onto a new one.
+    ignore:
+      - dependency-name: "windows"
 
   - package-ecosystem: npm
     directory: /
