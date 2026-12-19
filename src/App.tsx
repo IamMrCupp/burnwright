@@ -7,6 +7,7 @@ import type { AppearanceController } from "./lib/appearance";
 import { StreamControl } from "./components/stream";
 import type { DeviceController } from "./lib/device/controller";
 import type { EcController } from "./lib/ec/controller";
+import type { LayoutStore } from "./lib/layout";
 import type { StreamController } from "./lib/stream/controller";
 import { errorMessage, type AppInfo } from "./lib/engine";
 import "./App.css";
@@ -26,6 +27,11 @@ export interface AppProps {
    * the footer has no Licences button.
    */
   openNotices?: () => Promise<void>;
+  /**
+   * Keeps what the user resized between runs. Without it a resized panel
+   * is back at its usual size the next time its bench is shown.
+   */
+  layout?: LayoutStore;
 }
 
 /** Which bench is on screen: the programmer's socket, or a laptop's EC. */
@@ -43,7 +49,15 @@ const MODES: readonly { id: Mode; label: string }[] = [
  * switching away and back loses nothing, and an operation running on one
  * carries on while the other is shown.
  */
-function App({ controller, ec, appearance, stream, loadAppInfo, openNotices }: AppProps) {
+function App({
+  controller,
+  ec,
+  appearance,
+  stream,
+  loadAppInfo,
+  openNotices,
+  layout,
+}: AppProps) {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [noticesError, setNoticesError] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("programmer");
@@ -119,6 +133,7 @@ function App({ controller, ec, appearance, stream, loadAppInfo, openNotices }: A
             footer={footer}
             hidePaths={hidePaths}
             editorMemory={editorMemory}
+            layout={layout}
           />
         ) : (
           <EcScreen controller={ec} footer={footer} hidePaths={hidePaths} />

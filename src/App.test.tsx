@@ -9,9 +9,14 @@ import { createFakeBench } from "./dev/fakeBench";
 import { createFakeEngine } from "./dev/fakeEngine";
 import { DeviceController } from "./lib/device/controller";
 import { EcController } from "./lib/ec/controller";
+import { layoutStore, LOG_HEIGHT_DEFAULT, LOG_LINE, type LayoutStore } from "./lib/layout";
 import { StreamController } from "./lib/stream/controller";
 
-function setup(openNotices?: () => Promise<void>, files?: Record<string, Uint8Array>) {
+function setup(
+  openNotices?: () => Promise<void>,
+  files?: Record<string, Uint8Array>,
+  layout?: LayoutStore,
+) {
   const dialogs = {
     open: vi.fn<() => Promise<string | null>>(async () => null),
     save: async () => null,
@@ -43,6 +48,7 @@ function setup(openNotices?: () => Promise<void>, files?: Record<string, Uint8Ar
       stream={stream}
       loadAppInfo={async () => ({ version: "1.2.3", minipro: "0.7.4", minipro_t76: "0.7.4+abc" })}
       openNotices={openNotices}
+      layout={layout}
     />,
   );
   return { bench, configure, dialogs, engine };
@@ -146,6 +152,28 @@ describe("the bench switch", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(cell(5)).toHaveTextContent("05");
     expect(screen.getByText("Unmodified")).toBeInTheDocument();
+  });
+
+  it("keeps the height the log was given across a trip to the EC bench", async () => {
+    const items = new Map<string, string>();
+    const layout = layoutStore({
+      getItem: (key) => items.get(key) ?? null,
+      setItem: (key, value) => void items.set(key, value),
+      removeItem: (key) => void items.delete(key),
+    });
+    setup(undefined, undefined, layout);
+    const handle = () => screen.getByRole("separator", { name: "Log height" });
+    fireEvent.keyDown(handle(), { key: "PageUp" });
+    expect(handle()).toHaveAttribute("aria-valuenow", String(LOG_HEIGHT_DEFAULT + 5 * LOG_LINE));
+
+    // The EC bench's log fills its column: there's no handle there.
+    fireEvent.click(mode("Laptop EC"));
+    await screen.findByText("CH341A connected");
+    expect(screen.queryByRole("separator")).toBeNull();
+
+    fireEvent.click(mode("Programmer"));
+    expect(handle()).toHaveAttribute("aria-valuenow", String(LOG_HEIGHT_DEFAULT + 5 * LOG_LINE));
+    await screen.findByText(/burnwright v1\.2\.3/);
   });
 
   it("keeps the Appearance choice in reach on both benches", () => {

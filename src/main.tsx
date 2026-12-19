@@ -16,6 +16,7 @@ import {
 import { EcController } from "./lib/ec/controller";
 import { tauriEcDeps } from "./lib/ec/tauri";
 import { engine } from "./lib/engine";
+import { layoutStore } from "./lib/layout";
 import type { ThemeSource } from "./lib/theme";
 import { StreamController } from "./lib/stream/controller";
 import { tauriStreamDeps } from "./lib/stream/tauri";
@@ -46,7 +47,7 @@ appearance.start();
 // View → Appearance in the macOS menu bar shows the same choice.
 if (isTauri()) linkAppearanceMenu(appearance, tauriAppearanceMenu());
 
-async function setup(): Promise<Omit<AppProps, "appearance">> {
+async function setup(): Promise<Omit<AppProps, "appearance" | "layout">> {
   // `pnpm dev` opened in a plain browser has no Tauri backend: use the fake
   // engine there. `VITE_FAKE_ENGINE=1 pnpm tauri dev` uses it in the app's
   // own window too, where the stream page's server is the real one. A
@@ -81,7 +82,7 @@ async function setup(): Promise<Omit<AppProps, "appearance">> {
 void setup().then((props) => {
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
-      <App {...props} appearance={appearance} />
+      <App {...props} appearance={appearance} layout={layoutStore(window.localStorage)} />
     </React.StrictMode>,
   );
 });

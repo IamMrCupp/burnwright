@@ -12,6 +12,7 @@ import {
   type FakeEngineOptions,
 } from "../../dev/fakeEngine";
 import { DeviceController } from "../../lib/device/controller";
+import { layoutStore, LOG_HEIGHT_DEFAULT, LOG_LINE } from "../../lib/layout";
 import { DeviceScreen } from "./DeviceScreen";
 
 const CHIPS: FakeChip[] = [
@@ -1089,6 +1090,35 @@ describe("log pane", () => {
     expect(
       await screen.findByText("Couldn't copy: select the text instead."),
     ).toBeInTheDocument();
+  });
+
+  it("has a handle that makes it taller, and keeps the height where the screen is told to", async () => {
+    const items = new Map<string, string>();
+    const layout = layoutStore({
+      getItem: (key) => items.get(key) ?? null,
+      setItem: (key, value) => void items.set(key, value),
+      removeItem: (key) => void items.delete(key),
+    });
+    const controller = new DeviceController({
+      engine: createFakeEngine({ chips: CHIPS }),
+      dialogs: { open: async () => null, save: async () => null, openAlgorithms: async () => null },
+    });
+    const view = render(<DeviceScreen controller={controller} layout={layout} />);
+    const handle = () => screen.getByRole("separator", { name: "Log height" });
+    // It sits with the log it sizes, after the buffer in the tab order.
+    expect(screen.getByRole("region", { name: "Log" })).toContainElement(handle());
+    fireEvent.keyDown(handle(), { key: "ArrowUp" });
+    expect(handle()).toHaveAttribute("aria-valuenow", String(LOG_HEIGHT_DEFAULT + LOG_LINE));
+    expect(layout.loadLogHeight()).toBe(LOG_HEIGHT_DEFAULT + LOG_LINE);
+
+    // The log still gets every line while it's that size.
+    click(/^Detect/);
+    await screen.findByText(/firmware 01\.1\.32$/);
+    expect(within(screen.getByRole("log")).getByText("$ minipro -k")).toBeInTheDocument();
+
+    view.unmount();
+    render(<DeviceScreen controller={controller} layout={layout} />);
+    expect(handle()).toHaveAttribute("aria-valuenow", String(LOG_HEIGHT_DEFAULT + LOG_LINE));
   });
 });
 
