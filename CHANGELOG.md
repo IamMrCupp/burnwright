@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/IamMrCupp/burnwright/compare/v0.24.1...v0.25.0) (2026-12-19)
+
+
+### Features
+
+* **ui:** make the log resizable ([#204](https://github.com/IamMrCupp/burnwright/issues/204)) ([7e26850](https://github.com/IamMrCupp/burnwright/commit/7e26850d2838b930e122bb7b278c2f9a175d6b6e))
+
 ## [0.24.1](https://github.com/IamMrCupp/burnwright/compare/v0.24.0...v0.24.1) (2026-11-29)
 
 
