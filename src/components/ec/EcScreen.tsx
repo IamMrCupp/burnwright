@@ -303,7 +303,8 @@ export function EcScreen({ controller, footer, hidePaths = false }: EcScreenProp
           )}
         </section>
 
-        <LogPane log={state.log} onClear={controller.clearLog} tool="flashrom" />
+        {/* Nothing below it and nothing beside it wants the room. */}
+        <LogPane log={state.log} onClear={controller.clearLog} tool="flashrom" fill />
       </main>
     </div>
   );

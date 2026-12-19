@@ -14,6 +14,7 @@ import {
   type Availability,
   type OpKind,
 } from "../../lib/device/state";
+import type { LayoutStore } from "../../lib/layout";
 import { useMasked } from "../../lib/stream/useMasked";
 import type { EditorMemory } from "../hexview";
 import { BufferPanel } from "./BufferPanel";
@@ -35,6 +36,8 @@ export interface DeviceScreenProps {
    * is off screen, so they're still there when it comes back.
    */
   editorMemory?: EditorMemory;
+  /** Keeps what the user resized between runs: the log's height. */
+  layout?: LayoutStore;
 }
 
 const MASK_SKIP = ["chip"] as const;
@@ -64,6 +67,7 @@ export function DeviceScreen({
   footer,
   hidePaths = false,
   editorMemory,
+  layout,
 }: DeviceScreenProps) {
   const real = useSyncExternalStore(controller.subscribe, controller.getState);
   // Only what's drawn is masked: the controller works on the real state.
@@ -168,7 +172,7 @@ export function DeviceScreen({
             onCloseInspect={controller.closeInspect}
             onSaveRegion={controller.saveRegion}
           />
-          <LogPane log={state.log} onClear={controller.clearLog} />
+          <LogPane log={state.log} onClear={controller.clearLog} layout={layout} />
         </main>
       </div>
       {confirm && (

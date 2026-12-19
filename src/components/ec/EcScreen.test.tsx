@@ -38,6 +38,10 @@ describe("when the screen opens", () => {
     expect(button("Back up")).toBeDisabled();
     expect(button("Identify")).toHaveAccessibleDescription("Tick every wiring check first.");
     expect(screen.getByText("burnwright test")).toBeInTheDocument();
+    // Nothing else in the column wants the room, so the log takes what's
+    // left of it and needs no handle.
+    expect(screen.queryByRole("separator")).toBeNull();
+    expect(region("Log").style.flexGrow).toBe("1");
   });
 
   it("says how to get flashrom when there isn't one", async () => {
