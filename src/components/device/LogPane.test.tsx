@@ -378,3 +378,67 @@ describe("the newest line", () => {
     expect(lines().scrollTop).toBe(123);
   });
 });
+
+describe("the handle on the log's bottom edge", () => {
+  // Where it goes when the log has been moved above the panel it trades
+  // height with.
+  it("says which edge it's on, the top unless told otherwise", () => {
+    const view = render(<LogPane log={LOG} onClear={() => {}} />);
+    expect(handle()).toHaveAttribute("data-edge", "top");
+    view.rerender(<LogPane log={LOG} onClear={() => {}} handle="bottom" />);
+    expect(handle()).toHaveAttribute("data-edge", "bottom");
+  });
+
+  it("goes down to make the log taller, from the keyboard", () => {
+    render(<LogPane log={LOG} onClear={() => {}} handle="bottom" />);
+    press("ArrowDown");
+    expect(height()).toBe(LOG_HEIGHT_DEFAULT + LOG_LINE);
+    press("PageDown");
+    expect(height()).toBe(LOG_HEIGHT_DEFAULT + 6 * LOG_LINE);
+    press("ArrowUp");
+    expect(height()).toBe(LOG_HEIGHT_DEFAULT + 5 * LOG_LINE);
+    press("PageUp");
+    expect(height()).toBe(LOG_HEIGHT_DEFAULT);
+    // The ends are the log's smallest and largest, whichever edge it's on.
+    press("Home");
+    expect(height()).toBe(LOG_HEIGHT_MIN);
+    press("End");
+    expect(height()).toBe(LOG_HEIGHT_MAX);
+    press("Enter");
+    expect(height()).toBe(LOG_HEIGHT_DEFAULT);
+  });
+
+  it("goes down to make the log taller, by the pointer", () => {
+    render(<LogPane log={LOG} onClear={() => {}} handle="bottom" />);
+    fireEvent.pointerDown(handle(), { button: 0, clientY: 300 });
+    fireEvent.pointerMove(handle(), { clientY: 360 });
+    expect(height()).toBe(LOG_HEIGHT_DEFAULT + 60);
+    fireEvent.pointerMove(handle(), { clientY: 280 });
+    expect(height()).toBe(LOG_HEIGHT_DEFAULT - 20);
+    fireEvent.pointerUp(handle(), { clientY: 280 });
+  });
+});
+
+describe("the log's grip", () => {
+  it("goes in front of its heading when it's given one", () => {
+    const view = render(<LogPane log={LOG} onClear={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Move Log" })).toBeNull();
+    view.rerender(
+      <LogPane
+        log={LOG}
+        onClear={() => {}}
+        grip={
+          <button type="button" aria-label="Move Log">
+            grip
+          </button>
+        }
+      />,
+    );
+    const grip = screen.getByRole("button", { name: "Move Log" });
+    const heading = screen.getByRole("heading", { name: "Log" });
+    expect(panel()).toContainElement(grip);
+    expect(grip.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The heading is still just the panel's name.
+    expect(heading).not.toContainElement(grip);
+  });
+});

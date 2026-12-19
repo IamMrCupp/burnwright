@@ -43,6 +43,24 @@
   color: var(--bw-muted);
 }
 
+/* Only there once a panel has been moved. */
+.panel-reset {
+  margin-bottom: 0.5rem;
+}
+
+/* Said to a screen reader, not drawn: where a panel has just moved to. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* --- panels ---------------------------------------------------------- */
 
 .panel {
@@ -69,6 +87,64 @@
 
 .panel p {
   margin: 0.4rem 0 0;
+}
+
+/* A panel's first row: the grip it's moved by, then its heading (or, with
+   no heading, its buttons). */
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.panel-title .ops-buttons {
+  flex: 1 1 auto;
+}
+
+/* The grip: six dots, as on anything that drags. The button around them is
+   bigger than they are, so there's something to hit. */
+.panel-grip {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px 0 -4px -6px;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 4px;
+  background-color: transparent;
+  color: var(--bw-muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.panel-grip::before {
+  content: "";
+  width: 8px;
+  height: 12px;
+  background-image: radial-gradient(circle, currentColor 1px, transparent 1.3px);
+  background-size: 4px 4px;
+}
+
+.panel-grip:hover:not(:disabled),
+.panel-grip:focus-visible {
+  color: var(--bw-accent);
+}
+
+/* A panel on its way somewhere: drawn over its neighbours, under the
+   pointer. */
+.panel[data-moving] {
+  position: relative;
+  z-index: 2;
+  border-color: var(--bw-accent);
+  cursor: grabbing;
+}
+
+.panel[data-moving] .panel-grip {
+  cursor: grabbing;
 }
 
 .panel-bar {
@@ -696,8 +772,10 @@
   max-height: calc(100vh - 6rem);
 }
 
-/* The handle: the gap above the panel, all of it, so there's something to
-   grab. The grip in its middle is all that's drawn. */
+/* The handle: the gap between the log and the panel it trades height
+   with, all of it, so there's something to grab. Above the log unless the
+   log has been moved above that panel. The grip in its middle is all
+   that's drawn. */
 .log-resize {
   position: absolute;
   top: calc(-0.75rem - 1px);
@@ -708,6 +786,12 @@
   cursor: row-resize;
   touch-action: none;
   user-select: none;
+}
+
+/* The log sits above the panel it trades height with: the gap below it. */
+.log-resize[data-edge="bottom"] {
+  top: auto;
+  bottom: calc(-0.75rem - 1px);
 }
 
 .log-resize::before {

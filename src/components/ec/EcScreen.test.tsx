@@ -6,6 +6,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 import { createFakeBench, type FakeBenchOptions } from "../../dev/fakeBench";
 import { EcController, type EcDeps } from "../../lib/ec/controller";
 import { WIRING } from "../../lib/ec/state";
+import { layoutStore } from "../../lib/layout";
 import { EcScreen } from "./EcScreen";
 
 function setup(options: FakeBenchOptions = {}, deps: Partial<EcDeps> = {}) {
@@ -174,6 +175,70 @@ describe("a backup", () => {
     fireEvent.click(checks()[2]);
     expect(button("Back up")).toBeDisabled();
     expect(screen.queryByRole("heading", { name: "KB9012 (EDI) answered" })).toBeNull();
+  });
+});
+
+describe("moving the panels", () => {
+  const grip = (panel: string) => button(`Move ${panel}`);
+  const column = (of: string) =>
+    [...region(of).parentElement!.children]
+      .filter((child) => child.matches(".panel"))
+      .map((child) => child.getAttribute("aria-label"));
+
+  it("gives every panel a grip, and moves it within its column", async () => {
+    setup();
+    await ready();
+    expect(column("Chip")).toEqual(["Chip", "flashrom", "Programmer"]);
+    expect(column("Log")).toEqual(["Wiring", "Backup", "Log"]);
+    for (const name of ["Chip", "flashrom", "Programmer", "Wiring", "Backup", "Log"]) {
+      expect(region(name)).toContainElement(grip(name));
+    }
+
+    fireEvent.keyDown(grip("Log"), { key: "ArrowUp" });
+    fireEvent.keyDown(grip("Log"), { key: "ArrowUp" });
+    fireEvent.keyDown(grip("Programmer"), { key: "ArrowUp" });
+    expect(column("Log")).toEqual(["Log", "Wiring", "Backup"]);
+    expect(column("Chip")).toEqual(["Chip", "Programmer", "flashrom"]);
+    // The log still fills what's left, wherever it is, with no handle.
+    expect(screen.queryByRole("separator")).toBeNull();
+    expect(region("Log").style.flexGrow).toBe("1");
+    // And the panels still do their jobs from where they are.
+    tickAll();
+    await waitFor(() => expect(button("Identify")).toBeEnabled());
+  });
+
+  it("keeps its own order, apart from the programmer bench's, and can put it back", async () => {
+    const items = new Map<string, string>();
+    const layout = layoutStore({
+      getItem: (key) => items.get(key) ?? null,
+      setItem: (key, value) => void items.set(key, value),
+      removeItem: (key) => void items.delete(key),
+    });
+    layout.savePanelOrder("programmer.main", ["log", "operations", "buffer"]);
+    const controller = new EcController({ bench: createFakeBench() });
+    const view = render(<EcScreen controller={controller} layout={layout} />);
+    await ready();
+    expect(column("Log")).toEqual(["Wiring", "Backup", "Log"]);
+    fireEvent.keyDown(grip("Wiring"), { key: "ArrowDown" });
+    fireEvent.keyDown(grip("Chip"), { key: "ArrowDown" });
+    expect(layout.loadPanelOrder("ec.main")).toEqual(["backup", "wiring", "log"]);
+    expect(layout.loadPanelOrder("ec.side")).toEqual(["flashrom", "chip", "programmer"]);
+    view.unmount();
+
+    render(<EcScreen controller={controller} layout={layout} />);
+    await ready();
+    expect(column("Log")).toEqual(["Backup", "Wiring", "Log"]);
+    expect(column("Chip")).toEqual(["flashrom", "Chip", "Programmer"]);
+
+    fireEvent.click(button("Reset panel order"));
+    expect(column("Log")).toEqual(["Wiring", "Backup", "Log"]);
+    expect(column("Chip")).toEqual(["Chip", "flashrom", "Programmer"]);
+    expect(screen.queryByRole("button", { name: "Reset panel order" })).toBeNull();
+    expect(grip("Chip")).toHaveFocus();
+    expect(layout.loadPanelOrder("ec.main")).toBeNull();
+    expect(layout.loadPanelOrder("ec.side")).toBeNull();
+    // The other bench's order isn't this one's to forget.
+    expect(layout.loadPanelOrder("programmer.main")).toEqual(["log", "operations", "buffer"]);
   });
 });
 

@@ -154,6 +154,37 @@ describe("the bench switch", () => {
     expect(screen.getByText("Unmodified")).toBeInTheDocument();
   });
 
+  it("keeps each bench's panels in the order they were given across a trip to the other", async () => {
+    const items = new Map<string, string>();
+    const layout = layoutStore({
+      getItem: (key) => items.get(key) ?? null,
+      setItem: (key, value) => void items.set(key, value),
+      removeItem: (key) => void items.delete(key),
+    });
+    setup(undefined, undefined, layout);
+    const grip = (panel: string) => screen.getByRole("button", { name: `Move ${panel}` });
+    const column = () =>
+      [...screen.getByRole("region", { name: "Log" }).parentElement!.children]
+        .filter((child) => child.matches(".panel"))
+        .map((child) => child.getAttribute("aria-label"));
+    fireEvent.keyDown(grip("Log"), { key: "ArrowUp" });
+    expect(column()).toEqual(["Operations", "Log", "Buffer"]);
+
+    fireEvent.click(mode("Laptop EC"));
+    await screen.findByText("CH341A connected");
+    expect(column()).toEqual(["Wiring", "Backup", "Log"]);
+    fireEvent.keyDown(grip("Log"), { key: "ArrowUp" });
+    fireEvent.keyDown(grip("Log"), { key: "ArrowUp" });
+    expect(column()).toEqual(["Log", "Wiring", "Backup"]);
+
+    fireEvent.click(mode("Programmer"));
+    expect(column()).toEqual(["Operations", "Log", "Buffer"]);
+    fireEvent.click(mode("Laptop EC"));
+    await screen.findByText("CH341A connected");
+    expect(column()).toEqual(["Log", "Wiring", "Backup"]);
+    await screen.findByText(/burnwright v1\.2\.3/);
+  });
+
   it("keeps the height the log was given across a trip to the EC bench", async () => {
     const items = new Map<string, string>();
     const layout = layoutStore({

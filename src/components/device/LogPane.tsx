@@ -7,6 +7,7 @@ import {
   useState,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
 } from "react";
 import { logText, type LogLine } from "../../lib/device/state";
 import {
@@ -33,11 +34,22 @@ export interface LogPaneProps {
    * where nothing else wants the room.
    */
   fill?: boolean;
+  /**
+   * Which edge the handle is on: the one facing the panel the log trades
+   * height with. The top unless said otherwise.
+   */
+  handle?: "top" | "bottom";
+  /** The handle the panel is moved by, drawn at the start of its header. */
+  grip?: ReactNode;
 }
 
 type CopyState = "idle" | "copied" | "failed";
 
-/** How many lines each key moves the handle. Up is taller: the log is under it. */
+/**
+ * How many lines each key moves the handle, with the handle on the log's
+ * top edge: up is taller. On the bottom edge it's the other way round. The
+ * keys move the handle, not the number.
+ */
 const KEY_LINES: Record<string, number> = {
   ArrowUp: 1,
   ArrowDown: -1,
@@ -53,8 +65,8 @@ function atBottom(lines: HTMLElement): boolean {
 /**
  * Every command burnwright ran (minipro's, or `tool`'s) and what it
  * printed, newest at the bottom. The text can be selected, or copied whole
- * for a bug report. The handle on its top edge makes it taller or shorter,
- * by mouse or from the keyboard.
+ * for a bug report. The handle on its edge makes it taller or shorter, by
+ * mouse or from the keyboard.
  */
 export const LogPane = memo(function LogPane({
   log,
@@ -62,7 +74,11 @@ export const LogPane = memo(function LogPane({
   tool = "minipro",
   layout,
   fill = false,
+  handle = "top",
+  grip,
 }: LogPaneProps) {
+  // Which way the handle goes to make the log taller: up, from the top edge.
+  const taller = handle === "top" ? 1 : -1;
   const panelRef = useRef<HTMLElement>(null);
   const linesRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
@@ -169,7 +185,7 @@ export const LogPane = memo(function LogPane({
     if (event.key === "Home") return resizeTo(LOG_HEIGHT_MIN, most);
     if (event.key === "End") return resizeTo(most, most);
     // From the height it's drawn at, which a small window may have cut short.
-    resizeTo(clampLogHeight(height, most) + lines * LOG_LINE, most);
+    resizeTo(clampLogHeight(height, most) + lines * taller * LOG_LINE, most);
   }
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
@@ -183,7 +199,7 @@ export const LogPane = memo(function LogPane({
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     const from = drag.current;
     if (!from) return;
-    from.to = clampLogHeight(from.height + from.y - event.clientY, from.room);
+    from.to = clampLogHeight(from.height + (from.y - event.clientY) * taller, from.room);
     setHeight(from.to);
   }
 
@@ -213,6 +229,7 @@ export const LogPane = memo(function LogPane({
       {!fill && (
         <div
           className="log-resize"
+          data-edge={handle}
           role="separator"
           aria-orientation="horizontal"
           aria-label="Log height"
@@ -234,7 +251,10 @@ export const LogPane = memo(function LogPane({
         />
       )}
       <div className="panel-bar">
-        <h2>Log</h2>
+        <div className="panel-title">
+          {grip}
+          <h2>Log</h2>
+        </div>
         <div className="log-actions">
           <span role="status" className="hint">
             {copy === "copied" && "Copied"}

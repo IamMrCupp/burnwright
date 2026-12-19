@@ -1,4 +1,4 @@
-import { memo, useId } from "react";
+import { memo, useId, type ReactNode } from "react";
 import {
   OP_LABELS,
   type Availability,
@@ -36,6 +36,8 @@ export interface OperationsPanelProps {
   onRun: (op: OpKind) => void;
   onCancel: () => void;
   onRetry: () => void;
+  /** The handle the panel is moved by, drawn at the start of its header. */
+  grip?: ReactNode;
 }
 
 function progressLabel(running: RunningOp): string {
@@ -56,6 +58,7 @@ export const OperationsPanel = memo(function OperationsPanel({
   onRun,
   onCancel,
   onRetry,
+  grip,
 }: OperationsPanelProps) {
   const reasonId = useId();
   // Why buttons are off: usually one reason for all of them, sometimes a
@@ -68,26 +71,29 @@ export const OperationsPanel = memo(function OperationsPanel({
     // Focusable from code only: the confirmation dialog hands the focus
     // here when the button that opened it has been disabled.
     <section className="panel ops" aria-label="Operations" tabIndex={-1}>
-      <div className="ops-buttons" role="group" aria-label="Chip operations">
-        {OPERATIONS.map((op) => (
-          <button
-            key={op}
-            type="button"
-            className={
-              DESTRUCTIVE.includes(op)
-                ? op === DESTRUCTIVE[0]
-                  ? "button-danger ops-apart"
-                  : "button-danger"
-                : undefined
-            }
-            disabled={!availability[op].enabled}
-            aria-describedby={availability[op].enabled ? undefined : reasonId}
-            title={availability[op].reason ?? HINTS[op]}
-            onClick={() => onRun(op)}
-          >
-            {OP_LABELS[op]}
-          </button>
-        ))}
+      <div className="panel-title">
+        {grip}
+        <div className="ops-buttons" role="group" aria-label="Chip operations">
+          {OPERATIONS.map((op) => (
+            <button
+              key={op}
+              type="button"
+              className={
+                DESTRUCTIVE.includes(op)
+                  ? op === DESTRUCTIVE[0]
+                    ? "button-danger ops-apart"
+                    : "button-danger"
+                  : undefined
+              }
+              disabled={!availability[op].enabled}
+              aria-describedby={availability[op].enabled ? undefined : reasonId}
+              title={availability[op].reason ?? HINTS[op]}
+              onClick={() => onRun(op)}
+            >
+              {OP_LABELS[op]}
+            </button>
+          ))}
+        </div>
       </div>
       <p id={reasonId} className="hint ops-reason">
         {reasons.join(" ")}

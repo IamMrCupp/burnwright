@@ -28,8 +28,8 @@ export interface AppProps {
    */
   openNotices?: () => Promise<void>;
   /**
-   * Keeps what the user resized between runs. Without it a resized panel
-   * is back at its usual size the next time its bench is shown.
+   * Keeps what the user resized or moved between runs. Without it a panel
+   * is back at its usual size and place the next time its bench is shown.
    */
   layout?: LayoutStore;
 }
@@ -136,7 +136,7 @@ function App({
             layout={layout}
           />
         ) : (
-          <EcScreen controller={ec} footer={footer} hidePaths={hidePaths} />
+          <EcScreen controller={ec} footer={footer} hidePaths={hidePaths} layout={layout} />
         )}
       </div>
     </div>
