@@ -28,6 +28,9 @@ const LOG: LogLine[] = [
 
 const panel = () => screen.getByRole("region", { name: "Log" });
 const handle = () => screen.getByRole("separator", { name: "Log height" });
+// A press comes from the mouse, which is pointer 1. The handle captures the
+// pointer it's pressed with, and jsdom (since 31.3) throws for any other id.
+const MOUSE = { pointerId: 1 };
 const lines = () => screen.getByRole("log");
 /** The log panel's height: what the handle reports, and what the panel is given. */
 function height(): number {
@@ -150,7 +153,7 @@ describe("the log's handle", () => {
 
   it("follows the pointer while it's dragged: up is taller", () => {
     render(<LogPane log={LOG} onClear={() => {}} />);
-    fireEvent.pointerDown(handle(), { button: 0, clientY: 500 });
+    fireEvent.pointerDown(handle(), { ...MOUSE, button: 0, clientY: 500 });
     fireEvent.pointerMove(handle(), { clientY: 440 });
     expect(height()).toBe(LOG_HEIGHT_DEFAULT + 60);
     fireEvent.pointerMove(handle(), { clientY: 520 });
@@ -168,14 +171,14 @@ describe("the log's handle", () => {
   it("stops a drag at the room there is", () => {
     roomInTheColumn(314);
     render(<LogPane log={LOG} onClear={() => {}} />);
-    fireEvent.pointerDown(handle(), { button: 0, clientY: 500 });
+    fireEvent.pointerDown(handle(), { ...MOUSE, button: 0, clientY: 500 });
     fireEvent.pointerMove(handle(), { clientY: 0 });
     expect(height()).toBe(314);
   });
 
   it("drags with the main button only", () => {
     render(<LogPane log={LOG} onClear={() => {}} />);
-    fireEvent.pointerDown(handle(), { button: 2, clientY: 500 });
+    fireEvent.pointerDown(handle(), { ...MOUSE, button: 2, clientY: 500 });
     fireEvent.pointerMove(handle(), { clientY: 300 });
     expect(height()).toBe(LOG_HEIGHT_DEFAULT);
   });
@@ -197,7 +200,7 @@ describe("the log's height", () => {
     const storage = memoryStorage();
     const store = layoutStore(storage);
     const first = render(<LogPane log={LOG} onClear={() => {}} layout={store} />);
-    fireEvent.pointerDown(handle(), { button: 0, clientY: 500 });
+    fireEvent.pointerDown(handle(), { ...MOUSE, button: 0, clientY: 500 });
     fireEvent.pointerMove(handle(), { clientY: 400 });
     expect(store.loadLogHeight()).toBeNull();
     fireEvent.pointerUp(handle(), { clientY: 400 });
@@ -211,7 +214,7 @@ describe("the log's height", () => {
   it("isn't written by a press that never moved", () => {
     const storage = memoryStorage();
     render(<LogPane log={LOG} onClear={() => {}} layout={layoutStore(storage)} />);
-    fireEvent.pointerDown(handle(), { button: 0, clientY: 500 });
+    fireEvent.pointerDown(handle(), { ...MOUSE, button: 0, clientY: 500 });
     fireEvent.pointerUp(handle(), { clientY: 500 });
     expect(storage.items.size).toBe(0);
   });
@@ -327,7 +330,7 @@ describe("the newest line", () => {
   it("stays in view when new output arrives in the middle of a drag", () => {
     const { resized, size, more } = setup();
     more(4);
-    fireEvent.pointerDown(handle(), { button: 0, clientY: 500 });
+    fireEvent.pointerDown(handle(), { ...MOUSE, button: 0, clientY: 500 });
     fireEvent.pointerMove(handle(), { clientY: 520 });
     size.height = 80;
     resized();
@@ -410,7 +413,7 @@ describe("the handle on the log's bottom edge", () => {
 
   it("goes down to make the log taller, by the pointer", () => {
     render(<LogPane log={LOG} onClear={() => {}} handle="bottom" />);
-    fireEvent.pointerDown(handle(), { button: 0, clientY: 300 });
+    fireEvent.pointerDown(handle(), { ...MOUSE, button: 0, clientY: 300 });
     fireEvent.pointerMove(handle(), { clientY: 360 });
     expect(height()).toBe(LOG_HEIGHT_DEFAULT + 60);
     fireEvent.pointerMove(handle(), { clientY: 280 });

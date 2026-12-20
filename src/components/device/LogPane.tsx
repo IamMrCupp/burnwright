@@ -192,7 +192,8 @@ export const LogPane = memo(function LogPane({
     if (event.button !== 0) return;
     const most = measureRoom();
     drag.current = { y: event.clientY, height: clampLogHeight(height, most), room: most };
-    // Keeps the drag when the pointer leaves the handle. Not in jsdom.
+    // Keeps the drag when the pointer leaves the handle. jsdom before 31.3
+    // had no such method.
     event.currentTarget.setPointerCapture?.(event.pointerId);
   }
 
