@@ -108,6 +108,8 @@ describe("a panel's grip", () => {
     for (const name of ["Operations", "Buffer", "Log"]) {
       expect(panel(name)).toContainElement(grip(name));
       expect(grip(name)).toHaveAttribute("type", "button");
+      // Tab reaches it where buttons are otherwise passed over.
+      expect(grip(name)).toHaveAttribute("tabindex", "0");
       expect(grip(name)).toHaveAccessibleDescription(/Drag to move .* Up or Down arrow/);
     }
   });
@@ -296,6 +298,17 @@ describe("dragging a panel", () => {
     press("Log", "ArrowUp");
     expect(order()).toEqual(["Operations", "Log", "Buffer"]);
     expect(field.scrollTop).toBe(75);
+  });
+
+  it("takes the keyboard focus when it's pressed, so the arrow keys work after a click", async () => {
+    stackPanels();
+    render(<Column />);
+    screen.getByRole("textbox", { name: "Buffer field" }).focus();
+    fireEvent.pointerDown(grip("Log"), { button: 0, clientY: 210 });
+    expect(grip("Log")).toHaveFocus();
+    await pointer("pointerUp", 210);
+    expect(grip("Log")).toHaveFocus();
+    expect(order()).toEqual(["Operations", "Buffer", "Log"]);
   });
 
   it("is the main button's alone", async () => {

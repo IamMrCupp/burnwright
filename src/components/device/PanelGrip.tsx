@@ -132,6 +132,9 @@ export const PanelGrip = memo(function PanelGrip({
     };
     drag.current = from;
     panelEl.dataset.moving = "";
+    // The app's WebKit doesn't focus a button for being clicked. Without
+    // this, clicking the grip and reaching for the arrow keys does nothing.
+    grip.focus({ preventScroll: true });
     onGrab();
 
     // On the window, not the grip: a panel that trades places is taken out
@@ -201,6 +204,9 @@ export const PanelGrip = memo(function PanelGrip({
       ref={ref}
       type="button"
       className="panel-grip"
+      // Said outright, so Tab stops here in the app's WebKit as well, which
+      // otherwise passes over buttons unless the system is set not to.
+      tabIndex={0}
       aria-label={`Move ${panel}`}
       title={`Drag to move ${panel} up or down in its column. Or focus this and press the Up or Down arrow.`}
       onPointerDown={onPointerDown}
