@@ -148,6 +148,12 @@ burnwright has a light and a dark look. **Appearance**, at the bottom of the
 side column, follows the system or holds one of them. On a Mac it's also under
 View → Appearance in the menu bar.
 
+**Text size**, beside it, draws the whole window bigger: 100%, 125%, 150%,
+175% or 200%. Text, buttons, the hex view and the gaps between them all grow
+together, so a window captured into a 1080p stream stays readable. Ctrl (⌘ on
+a Mac) with + or =, - and 0 steps it up, down and back to 100%, like a
+browser. It's remembered between runs. Needs burnwright 0.26.0 or later.
+
 You can also write your own: a theme is a small JSON file of colours in a
 `themes` folder in burnwright's config directory, and it shows up in the same
 list. Colours only — a theme can't touch the layout. The format, every colour
