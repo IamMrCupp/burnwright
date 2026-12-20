@@ -154,6 +154,10 @@ together, so a window captured into a 1080p stream stays readable. Ctrl (⌘ on
 a Mac) with + or =, - and 0 steps it up, down and back to 100%, like a
 browser. It's remembered between runs. Needs burnwright 0.26.0 or later.
 
+For a window on a 1080p stream, **125%** is a good start. Go higher only in a
+window bigger than about 1470×1080 — in one that size, 150% and up drops the
+layout to one column, and the action buttons, buffer and log fall out of view.
+
 You can also write your own: a theme is a small JSON file of colours in a
 `themes` folder in burnwright's config directory, and it shows up in the same
 list. Colours only — a theme can't touch the layout. The format, every colour
