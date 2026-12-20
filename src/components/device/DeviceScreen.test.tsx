@@ -1122,6 +1122,142 @@ describe("log pane", () => {
   });
 });
 
+describe("moving the panels", () => {
+  function memoryLayout() {
+    const items = new Map<string, string>();
+    const layout = layoutStore({
+      getItem: (key) => items.get(key) ?? null,
+      setItem: (key, value) => void items.set(key, value),
+      removeItem: (key) => void items.delete(key),
+    });
+    return { items, layout };
+  }
+  function controller() {
+    return new DeviceController({
+      engine: createFakeEngine({ chips: CHIPS }),
+      dialogs: { open: async () => null, save: async () => null, openAlgorithms: async () => null },
+    });
+  }
+  const grip = (panel: string) => screen.getByRole("button", { name: `Move ${panel}` });
+  const column = (of: string) =>
+    [...screen.getByRole("region", { name: of }).parentElement!.children]
+      .filter((child) => child.matches(".panel"))
+      .map((child) => child.getAttribute("aria-label"));
+  const handle = () => screen.getByRole("separator", { name: "Log height" });
+  const reset = () => screen.queryByRole("button", { name: "Reset panel order" });
+
+  it("gives every panel a grip, in its own header", () => {
+    setup();
+    expect(column("Programmer")).toEqual(["Programmer", "Chip"]);
+    expect(column("Log")).toEqual(["Operations", "Buffer", "Log"]);
+    for (const name of ["Programmer", "Chip", "Operations", "Buffer", "Log"]) {
+      expect(screen.getByRole("region", { name })).toContainElement(grip(name));
+    }
+    // The grip isn't part of what a panel is called.
+    expect(screen.getByRole("heading", { name: "Buffer" })).toBeInTheDocument();
+    expect(reset()).toBeNull();
+  });
+
+  it("moves a panel within its column, and only there", () => {
+    setup();
+    fireEvent.keyDown(grip("Log"), { key: "ArrowUp" });
+    expect(column("Log")).toEqual(["Operations", "Log", "Buffer"]);
+    expect(column("Programmer")).toEqual(["Programmer", "Chip"]);
+    fireEvent.keyDown(grip("Chip"), { key: "ArrowUp" });
+    expect(column("Chip")).toEqual(["Chip", "Programmer"]);
+    // The top of one column isn't the way into the other.
+    fireEvent.keyDown(grip("Chip"), { key: "ArrowUp" });
+    expect(column("Chip")).toEqual(["Chip", "Programmer"]);
+    expect(column("Log")).toEqual(["Operations", "Log", "Buffer"]);
+    expect(screen.getByText("Chip moved up: 1 of 2.")).toHaveAttribute("role", "status");
+  });
+
+  it("keeps a panel working where it's been put", async () => {
+    setup();
+    fireEvent.keyDown(grip("Log"), { key: "ArrowUp" });
+    fireEvent.keyDown(grip("Log"), { key: "ArrowUp" });
+    fireEvent.keyDown(grip("Programmer"), { key: "ArrowDown" });
+    click(/^Detect/);
+    await screen.findByText(/firmware 01\.1\.32$/);
+    expect(within(screen.getByRole("log")).getByText("$ minipro -k")).toBeInTheDocument();
+    expect(column("Log")).toEqual(["Log", "Operations", "Buffer"]);
+    expect(column("Chip")).toEqual(["Chip", "Programmer"]);
+  });
+
+  it("puts the log's handle on the edge that faces the buffer", () => {
+    setup();
+    expect(handle()).toHaveAttribute("data-edge", "top");
+    // Above the buffer: the handle is under the log, and goes down for taller.
+    fireEvent.keyDown(grip("Log"), { key: "ArrowUp" });
+    expect(handle()).toHaveAttribute("data-edge", "bottom");
+    fireEvent.keyDown(handle(), { key: "ArrowDown" });
+    expect(handle()).toHaveAttribute("aria-valuenow", String(LOG_HEIGHT_DEFAULT + LOG_LINE));
+    fireEvent.keyDown(grip("Log"), { key: "ArrowUp" });
+    expect(handle()).toHaveAttribute("data-edge", "bottom");
+    // Under it again, with the operations between them or not: on top.
+    fireEvent.keyDown(grip("Buffer"), { key: "ArrowUp" });
+    fireEvent.keyDown(grip("Buffer"), { key: "ArrowUp" });
+    expect(column("Log")).toEqual(["Buffer", "Log", "Operations"]);
+    expect(handle()).toHaveAttribute("data-edge", "top");
+    fireEvent.keyDown(handle(), { key: "ArrowUp" });
+    expect(handle()).toHaveAttribute("aria-valuenow", String(LOG_HEIGHT_DEFAULT + 2 * LOG_LINE));
+  });
+
+  it("keeps the order where the screen is told to, next to the log's height", () => {
+    const { layout } = memoryLayout();
+    const device = controller();
+    const view = render(<DeviceScreen controller={device} layout={layout} />);
+    fireEvent.keyDown(grip("Log"), { key: "ArrowUp" });
+    fireEvent.keyDown(grip("Chip"), { key: "ArrowUp" });
+    fireEvent.keyDown(handle(), { key: "ArrowDown" });
+    expect(layout.loadPanelOrder("programmer.main")).toEqual(["operations", "log", "buffer"]);
+    expect(layout.loadPanelOrder("programmer.side")).toEqual(["chip", "programmer"]);
+    expect(layout.loadLogHeight()).toBe(LOG_HEIGHT_DEFAULT + LOG_LINE);
+    // The other bench's columns are their own.
+    expect(layout.loadPanelOrder("ec.main")).toBeNull();
+    view.unmount();
+
+    render(<DeviceScreen controller={device} layout={layout} />);
+    expect(column("Log")).toEqual(["Operations", "Log", "Buffer"]);
+    expect(column("Chip")).toEqual(["Chip", "Programmer"]);
+    expect(handle()).toHaveAttribute("data-edge", "bottom");
+    expect(handle()).toHaveAttribute("aria-valuenow", String(LOG_HEIGHT_DEFAULT + LOG_LINE));
+  });
+
+  it("offers the way back once something has moved, and takes it away after", () => {
+    const { items, layout } = memoryLayout();
+    render(<DeviceScreen controller={controller()} layout={layout} />);
+    // No footer here, and nothing moved: nothing under the side column.
+    expect(document.querySelector(".device-footer")).toBeNull();
+    fireEvent.keyDown(grip("Log"), { key: "ArrowUp" });
+    fireEvent.keyDown(grip("Chip"), { key: "ArrowUp" });
+    fireEvent.keyDown(handle(), { key: "ArrowDown" });
+
+    fireEvent.click(reset()!);
+    expect(column("Log")).toEqual(["Operations", "Buffer", "Log"]);
+    expect(column("Chip")).toEqual(["Programmer", "Chip"]);
+    expect(reset()).toBeNull();
+    expect(screen.getByText("Panels are back in their usual order.")).toHaveAttribute(
+      "role",
+      "status",
+    );
+    // The button went from under the focus: it's on a grip, not nowhere.
+    expect(grip("Programmer")).toHaveFocus();
+    // The order is forgotten. The log's height wasn't the order's to reset.
+    expect(layout.loadPanelOrder("programmer.main")).toBeNull();
+    expect(layout.loadPanelOrder("programmer.side")).toBeNull();
+    expect(layout.loadLogHeight()).toBe(LOG_HEIGHT_DEFAULT + LOG_LINE);
+    expect(items.size).toBe(1);
+  });
+
+  it("puts the way back above the version line", () => {
+    setup();
+    fireEvent.keyDown(grip("Log"), { key: "ArrowUp" });
+    const footer = screen.getByText("burnwright test").closest("footer")!;
+    expect(footer).toContainElement(reset());
+  });
+});
+
 describe("with file paths hidden", () => {
   const SECRET = "/home/me/customers/Jane Doe/bios dump.bin";
   const ALGORITHMS = "/home/me/xgecu/algorithm.xml";

@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef } from "react";
+import { memo, useCallback, useRef, type ReactNode } from "react";
 import { isSizeMismatch, sizeCheckText, type SizeCheck } from "../../lib/device/chip";
 import { fileName, formatByteCount } from "../../lib/device/format";
 import type { BufferState, DiffState, InspectState, Unsaved } from "../../lib/device/state";
@@ -37,6 +37,8 @@ export interface BufferPanelProps {
   onCloseInspect: () => void;
   /** Save part of the buffer, something a scan found, to a file the user picks. */
   onSaveRegion: (offset: number, size: number, kind: string) => void;
+  /** The handle the panel is moved by, drawn at the start of its header. */
+  grip?: ReactNode;
 }
 
 function describeSource(buffer: BufferState): string {
@@ -70,6 +72,7 @@ export const BufferPanel = memo(function BufferPanel({
   onCancelInspect,
   onCloseInspect,
   onSaveRegion,
+  grip,
 }: BufferPanelProps) {
   const onChange = useCallback(
     (bytes: Uint8Array, info: { dirty: boolean }) => onEdit(bytes, info.dirty),
@@ -92,7 +95,10 @@ export const BufferPanel = memo(function BufferPanel({
     <>
       <section className="panel buffer" aria-label="Buffer">
         <div className="panel-bar">
-          <h2>Buffer</h2>
+          <div className="panel-title">
+            {grip}
+            <h2>Buffer</h2>
+          </div>
           <div className="buffer-actions">
             <button type="button" onClick={onOpen} disabled={busy || fileBusy}>
               Open…

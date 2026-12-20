@@ -1,4 +1,12 @@
-import { memo, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  memo,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import type { ChipInfo, Programmer, SpiPins } from "../../lib/engine";
 import {
   availabilityWarning,
@@ -32,6 +40,8 @@ export interface ChipPickerProps {
   onClear: () => void;
   onAuto: (pins: SpiPins) => void;
   onCloseAuto: () => void;
+  /** The handle the panel is moved by, drawn at the start of its header. */
+  grip?: ReactNode;
 }
 
 const AUTO_HINT =
@@ -60,6 +70,7 @@ export const ChipPicker = memo(function ChipPicker({
   onClear,
   onAuto,
   onCloseAuto,
+  grip,
 }: ChipPickerProps) {
   const inputId = useId();
   const listId = useId();
@@ -125,7 +136,10 @@ export const ChipPicker = memo(function ChipPicker({
   return (
     <section className="panel chip" aria-label="Chip">
       <div className="panel-bar">
-        <h2>Chip</h2>
+        <div className="panel-title">
+          {grip}
+          <h2>Chip</h2>
+        </div>
       </div>
 
       <label htmlFor={inputId}>Search the {list} chip list</label>

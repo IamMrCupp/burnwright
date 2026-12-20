@@ -1,4 +1,4 @@
-import { memo, useId } from "react";
+import { memo, useId, type ReactNode } from "react";
 import {
   PROGRAMMERS,
   programmerFromModel,
@@ -29,6 +29,8 @@ export interface ProgrammerBarProps {
   fileBusy?: boolean;
   onChooseAlgorithms?: () => void;
   onClearAlgorithms?: () => void;
+  /** The handle the panel is moved by, drawn at the start of its header. */
+  grip?: ReactNode;
 }
 
 /** Which file minipro will read its bitstreams from, in a line. */
@@ -80,6 +82,7 @@ export const ProgrammerBar = memo(function ProgrammerBar({
   fileBusy = false,
   onChooseAlgorithms,
   onClearAlgorithms,
+  grip,
 }: ProgrammerBarProps) {
   const selectId = useId();
   const { status, device } = programmer;
@@ -91,7 +94,10 @@ export const ProgrammerBar = memo(function ProgrammerBar({
   return (
     <section className="panel programmer" aria-label="Programmer">
       <div className="panel-bar">
-        <h2>Programmer</h2>
+        <div className="panel-title">
+          {grip}
+          <h2>Programmer</h2>
+        </div>
         <button type="button" onClick={onDetect} disabled={detecting || busy}>
           {found ? "Detect again" : "Detect"}
         </button>

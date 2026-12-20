@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { availabilityWarning } from "../../lib/device/chip";
 import type { DeviceController } from "../../lib/device/controller";
 import { confirmCopy } from "../../lib/device/messages";
@@ -23,6 +23,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { LogPane } from "./LogPane";
 import { OperationsPanel } from "./OperationsPanel";
 import { ProgrammerBar } from "./ProgrammerBar";
+import { usePanelOrder, usePanelReset } from "./usePanelOrder";
 import "./DeviceScreen.css";
 
 export interface DeviceScreenProps {
@@ -36,11 +37,18 @@ export interface DeviceScreenProps {
    * is off screen, so they're still there when it comes back.
    */
   editorMemory?: EditorMemory;
-  /** Keeps what the user resized between runs: the log's height. */
+  /**
+   * Keeps what the user resized or moved between runs: the log's height
+   * and the order of the panels.
+   */
   layout?: LayoutStore;
 }
 
 const MASK_SKIP = ["chip"] as const;
+
+/** What each panel is called when a move is announced. */
+const SIDE_NAMES = { programmer: "Programmer", chip: "Chip" } as const;
+const MAIN_NAMES = { operations: "Operations", buffer: "Buffer", log: "Log" } as const;
 
 const OPS: readonly OpKind[] = ["read", "verify", "blank_check", "check", "erase", "write"];
 
@@ -58,9 +66,10 @@ function operationsFocus(): HTMLElement | null {
 
 /**
  * The screen where a chip is picked and worked on: programmer and chip on
- * the left; operations, the buffer and the log on the right. Its state lives
- * in the controller, bar what the hex editor is in the middle of, which is
- * kept in `editorMemory`; this only lays it out.
+ * the left; operations, the buffer and the log on the right, each column in
+ * whatever order its panels were dragged into. Its state lives in the
+ * controller, bar what the hex editor is in the middle of, which is kept in
+ * `editorMemory`; this only lays it out.
  */
 export function DeviceScreen({
   controller,
@@ -104,6 +113,15 @@ export function DeviceScreen({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stableSize = useMemo(() => size, [sizeKey]);
 
+  const [said, setSaid] = useState("");
+  const side = usePanelOrder(layout, "programmer.side", SIDE_NAMES, setSaid);
+  const main = usePanelOrder(layout, "programmer.main", MAIN_NAMES, setSaid);
+  const { screen, reset: resetPanels } = usePanelReset([side, main], setSaid);
+  // The log trades height with the buffer, so its handle faces it.
+  const logHandle =
+    main.order.indexOf("log") < main.order.indexOf("buffer") ? "bottom" : "top";
+
+
   const confirm = state.confirm
     ? confirmCopy(state.confirm, {
         size,
@@ -112,68 +130,113 @@ export function DeviceScreen({
       })
     : null;
 
+  const sidePanels = {
+    programmer: (
+      <ProgrammerBar
+        key="programmer"
+        grip={side.grips.programmer}
+        programmer={state.programmer}
+        busy={busy}
+        onDetect={controller.detect}
+        onChoose={controller.chooseProgrammer}
+        algorithms={needsAlgorithmFile(state) ? state.algorithms : undefined}
+        algorithmsRestoreError={state.algorithmsRestoreError}
+        fileBusy={state.fileBusy !== null}
+        onChooseAlgorithms={controller.chooseAlgorithmFile}
+        onClearAlgorithms={controller.clearAlgorithmFile}
+      />
+    ),
+    chip: (
+      <ChipPicker
+        key="chip"
+        grip={side.grips.chip}
+        chip={state.chip}
+        programmer={programmer}
+        recent={recent}
+        busy={busy}
+        autoBlocked={autoBlocked}
+        onQuery={controller.setQuery}
+        onSelect={controller.selectChip}
+        onClear={controller.clearChip}
+        onAuto={controller.autoDetect}
+        onCloseAuto={controller.closeAuto}
+      />
+    ),
+  };
+  const mainPanels = {
+    operations: (
+      <OperationsPanel
+        key="operations"
+        grip={main.grips.operations}
+        availability={availability}
+        running={state.running}
+        outcome={state.outcome}
+        onRun={controller.run}
+        onCancel={controller.requestCancel}
+        onRetry={controller.retry}
+      />
+    ),
+    buffer: (
+      <BufferPanel
+        key="buffer"
+        grip={main.grips.buffer}
+        buffer={state.buffer}
+        unsaved={unsavedBuffer(state.buffer)}
+        size={stableSize}
+        chip={chipName}
+        fileError={state.fileError}
+        busy={busy}
+        fileBusy={state.fileBusy !== null}
+        diff={state.diff}
+        inspect={state.inspect}
+        coverStrings={hidePaths}
+        editorMemory={editorMemory}
+        onOpen={controller.openFile}
+        onSave={controller.save}
+        onSaveAs={controller.saveAs}
+        onEdit={controller.editBuffer}
+        onCloseDiff={controller.closeDiff}
+        onInspect={controller.inspect}
+        onCancelInspect={controller.cancelInspect}
+        onCloseInspect={controller.closeInspect}
+        onSaveRegion={controller.saveRegion}
+      />
+    ),
+    log: (
+      <LogPane
+        key="log"
+        grip={main.grips.log}
+        handle={logHandle}
+        log={state.log}
+        onClear={controller.clearLog}
+        layout={layout}
+      />
+    ),
+  };
+  const moved = side.moved || main.moved;
+
   return (
     <>
-      <div className="device-screen" inert={confirm !== null}>
-        <div className="device-side">
-          <ProgrammerBar
-            programmer={state.programmer}
-            busy={busy}
-            onDetect={controller.detect}
-            onChoose={controller.chooseProgrammer}
-            algorithms={needsAlgorithmFile(state) ? state.algorithms : undefined}
-            algorithmsRestoreError={state.algorithmsRestoreError}
-            fileBusy={state.fileBusy !== null}
-            onChooseAlgorithms={controller.chooseAlgorithmFile}
-            onClearAlgorithms={controller.clearAlgorithmFile}
-          />
-          <ChipPicker
-            chip={state.chip}
-            programmer={programmer}
-            recent={recent}
-            busy={busy}
-            autoBlocked={autoBlocked}
-            onQuery={controller.setQuery}
-            onSelect={controller.selectChip}
-            onClear={controller.clearChip}
-            onAuto={controller.autoDetect}
-            onCloseAuto={controller.closeAuto}
-          />
-          {footer && <footer className="device-footer">{footer}</footer>}
+      <div ref={screen} className="device-screen" inert={confirm !== null}>
+        <div className="device-side" data-panel-column>
+          {side.order.map((id) => sidePanels[id])}
+          {(footer || moved) && (
+            <footer className="device-footer">
+              {moved && (
+                <button type="button" className="panel-reset" onClick={resetPanels}>
+                  Reset panel order
+                </button>
+              )}
+              {footer}
+            </footer>
+          )}
         </div>
-        <main className="device-main">
-          <OperationsPanel
-            availability={availability}
-            running={state.running}
-            outcome={state.outcome}
-            onRun={controller.run}
-            onCancel={controller.requestCancel}
-            onRetry={controller.retry}
-          />
-          <BufferPanel
-            buffer={state.buffer}
-            unsaved={unsavedBuffer(state.buffer)}
-            size={stableSize}
-            chip={chipName}
-            fileError={state.fileError}
-            busy={busy}
-            fileBusy={state.fileBusy !== null}
-            diff={state.diff}
-            inspect={state.inspect}
-            coverStrings={hidePaths}
-            editorMemory={editorMemory}
-            onOpen={controller.openFile}
-            onSave={controller.save}
-            onSaveAs={controller.saveAs}
-            onEdit={controller.editBuffer}
-            onCloseDiff={controller.closeDiff}
-            onInspect={controller.inspect}
-            onCancelInspect={controller.cancelInspect}
-            onCloseInspect={controller.closeInspect}
-            onSaveRegion={controller.saveRegion}
-          />
-          <LogPane log={state.log} onClear={controller.clearLog} layout={layout} />
+        <main className="device-main" data-panel-column>
+          {main.order.map((id) => mainPanels[id])}
         </main>
+        <p role="status" className="visually-hidden">
+          {said}
+        </p>
       </div>
       {confirm && (
         <ConfirmDialog
