@@ -59,7 +59,8 @@ chip's details, the hex view, the log — capture its window in OBS like any
 other app, and turn on **Stream page** → **Hide file paths in this window**
 first. At the usual size the window's text is too small to read on a 1080p
 stream; **Text size**, under Appearance at the bottom of the side column,
-draws it all bigger (see the [README](../README.md#appearance-and-themes)).
+draws it all bigger — 125% for a window of about 1470×1080 (see the
+[README](../README.md#appearance-and-themes)).
 
 While it's on, every file path on both benches reads `[hidden]`, keeping the
 extension: `Opened [hidden].bin: 4,194,304 bytes.` That covers the log
