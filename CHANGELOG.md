@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.26.0](https://github.com/IamMrCupp/burnwright/compare/v0.25.0...v0.26.0) (2026-12-20)
+
+
+### Features
+
+* **appearance:** add a Text size choice so the window reads on a stream ([562a5ad](https://github.com/IamMrCupp/burnwright/commit/562a5ad06ad8cc0cecb5d6a8e7388b0e11f2e784))
+* **appearance:** add a Text size choice so the window reads on a stream ([e69c4a6](https://github.com/IamMrCupp/burnwright/commit/e69c4a6bfeb6c85c8ee6b3af9832fa03bff36030))
+* **ui:** focus a panel's grip when it's pressed, and make it a Tab stop ([#207](https://github.com/IamMrCupp/burnwright/issues/207)) ([8bb1a60](https://github.com/IamMrCupp/burnwright/commit/8bb1a60fcf9fde98c90af1fbffe16de5f9408f2a))
+* **ui:** let panels be moved up and down within their column ([#207](https://github.com/IamMrCupp/burnwright/issues/207)) ([56df3b4](https://github.com/IamMrCupp/burnwright/commit/56df3b40bc466b78a3af19b2bed6d40e453f1291))
+
 ## [0.25.0](https://github.com/IamMrCupp/burnwright/compare/v0.24.1...v0.25.0) (2026-12-19)
 
 
