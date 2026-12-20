@@ -2,6 +2,7 @@
 // system's file panels, the webview's localStorage and the app's window.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow, type Theme } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { engine } from "../engine";
@@ -93,6 +94,14 @@ export function setWindowTheme(theme: Theme | null): void {
   void getCurrentWindow()
     .setTheme(theme)
     .catch(() => {});
+}
+
+/**
+ * Draw the whole page at `size` (1 is the usual size) with the webview's
+ * own zoom, so text, controls and spacing all grow together.
+ */
+export function setWebviewZoom(size: number): Promise<void> {
+  return getCurrentWebview().setZoom(size);
 }
 
 /**

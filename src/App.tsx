@@ -1,9 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { AppearancePicker } from "./components/appearance";
+import { AppearancePicker, TextSizePicker } from "./components/appearance";
 import { DeviceScreen } from "./components/device";
 import { EcScreen } from "./components/ec";
 import { createEditorMemory } from "./components/hexview";
 import type { AppearanceController } from "./lib/appearance";
+import type { TextSizeController } from "./lib/textSize";
 import { StreamControl } from "./components/stream";
 import type { DeviceController } from "./lib/device/controller";
 import type { EcController } from "./lib/ec/controller";
@@ -18,6 +19,11 @@ export interface AppProps {
   ec: EcController;
   /** The light / dark choice, shown above the version line on both benches. */
   appearance: AppearanceController;
+  /**
+   * How big everything is drawn, under Appearance. Without it the footer
+   * has no Text size choice.
+   */
+  textSize?: TextSizeController;
   /** The page OBS loads to put the programmer bench on a live stream. */
   stream: StreamController;
   /** burnwright's and the bundled minipros' versions, for the footer. */
@@ -53,6 +59,7 @@ function App({
   controller,
   ec,
   appearance,
+  textSize,
   stream,
   loadAppInfo,
   openNotices,
@@ -88,6 +95,7 @@ function App({
   const footer = (
     <>
       <AppearancePicker controller={appearance} />
+      {textSize && <TextSizePicker controller={textSize} />}
       {info
         ? `burnwright v${info.version} · minipro ${info.minipro} · T76 build ${info.minipro_t76}`
         : "burnwright"}

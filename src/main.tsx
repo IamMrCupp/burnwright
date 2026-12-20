@@ -8,6 +8,7 @@ import { DeviceController } from "./lib/device/controller";
 import {
   guardWindowClose,
   openNotices,
+  setWebviewZoom,
   setWindowTheme,
   tauriAppearanceMenu,
   tauriDeps,
@@ -17,6 +18,7 @@ import { EcController } from "./lib/ec/controller";
 import { tauriEcDeps } from "./lib/ec/tauri";
 import { engine } from "./lib/engine";
 import { layoutStore } from "./lib/layout";
+import { TextSizeController, bindTextSizeKeys, cssZoom } from "./lib/textSize";
 import type { ThemeSource } from "./lib/theme";
 import { StreamController } from "./lib/stream/controller";
 import { tauriStreamDeps } from "./lib/stream/tauri";
@@ -46,6 +48,13 @@ const appearance = new AppearanceController({
 appearance.start();
 // View → Appearance in the macOS menu bar shows the same choice.
 if (isTauri()) linkAppearanceMenu(appearance, tauriAppearanceMenu());
+// Text size, for a window on a stream: kept between runs, and on Ctrl +/-/0.
+const textSize = new TextSizeController({
+  storage: window.localStorage,
+  apply: isTauri() ? setWebviewZoom : cssZoom(document.documentElement),
+});
+textSize.start();
+bindTextSizeKeys(textSize, window);
 
 async function setup(): Promise<Omit<AppProps, "appearance" | "layout">> {
   // `pnpm dev` opened in a plain browser has no Tauri backend: use the fake
@@ -82,7 +91,12 @@ async function setup(): Promise<Omit<AppProps, "appearance" | "layout">> {
 void setup().then((props) => {
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
-      <App {...props} appearance={appearance} layout={layoutStore(window.localStorage)} />
+      <App
+        {...props}
+        appearance={appearance}
+        textSize={textSize}
+        layout={layoutStore(window.localStorage)}
+      />
     </React.StrictMode>,
   );
 });
