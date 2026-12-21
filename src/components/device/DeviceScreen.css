@@ -22,9 +22,13 @@
   overflow-y: auto;
 }
 
-/* One column when the window is too narrow for the hex editor beside the
-   side column. */
-@media (max-width: 56rem) {
+/* One column when the bench is too narrow for the hex editor beside the side
+   column. A container query on .app-bench, not a media query on the window:
+   WebKitGTK doesn't always re-check media queries after the webview's zoom
+   changes (the text size), so a window could stay in one column at a size
+   that fits two (issue 216). The bench's own width is re-measured on every
+   layout. */
+@container bench (max-width: 56rem) {
   .device-screen {
     grid-template-columns: minmax(0, 1fr);
     height: auto;

@@ -212,6 +212,9 @@ select:disabled {
 .app-bench {
   flex: 1 1 auto;
   min-height: 0;
+  /* The device screen picks one or two columns from this width (see
+     DeviceScreen.css). */
+  container: bench / inline-size;
 }
 
 /* The footer's way to the licences of what's built in: part of the version
