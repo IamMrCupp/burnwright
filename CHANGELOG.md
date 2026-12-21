@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.27.0](https://github.com/IamMrCupp/burnwright/compare/v0.26.1...v0.27.0) (2026-12-21)
+
+
+### Features
+
+* **device:** select last run's chip again and reopen its buffer file after a restart ([7819d22](https://github.com/IamMrCupp/burnwright/commit/7819d221394e436fa7017608a476750da9eadff7))
+* **device:** select last run's chip again and reopen its buffer file after a restart ([#219](https://github.com/IamMrCupp/burnwright/issues/219)) ([d7d52a9](https://github.com/IamMrCupp/burnwright/commit/d7d52a90ad8233a6c44407702cd561886f6c5af1))
+
+
+### Bug Fixes
+
+* **device:** let Auto, picks and edits win over the restore, and say when unsaved edits weren't kept ([cdec546](https://github.com/IamMrCupp/burnwright/commit/cdec5462992838c73588bbd9ec8c198eeeb0afa7))
+
 ## [0.26.1](https://github.com/IamMrCupp/burnwright/compare/v0.26.0...v0.26.1) (2026-12-21)
 
 
