@@ -25,7 +25,9 @@ up — it layers straight over a camera.
 ## What it shows
 
 - **The programmer's model** — "T48".
-- **The chip** that's selected.
+- **The chip** that's selected. After a relaunch it's there again as soon as the
+  programmer's detected, with no clicks (burnwright 0.27.0 or later; see
+  [Picking up after a restart](../README.md#picking-up-after-a-restart)).
 - **The operation in progress** — Read, Verify, Blank check, Erase, Write or
   Check chip — with a progress bar and a percent. When a verify fails and
   burnwright reads the chip back to show the differences, that shows as a
