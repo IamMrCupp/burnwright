@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.26.1](https://github.com/IamMrCupp/burnwright/compare/v0.26.0...v0.26.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **layout:** pick one or two columns from the bench's width, not the window's ([98d8c64](https://github.com/IamMrCupp/burnwright/commit/98d8c64acaf7a24ecdf28d67a8d6a7dde399a2ab))
+* **layout:** pick one or two columns from the bench's width, not the window's ([79ec248](https://github.com/IamMrCupp/burnwright/commit/79ec248aa2395887ec60c48491adcfd214e4d921))
+
 ## [0.26.0](https://github.com/IamMrCupp/burnwright/compare/v0.25.0...v0.26.0) (2026-12-20)
 
 
