@@ -2226,6 +2226,51 @@ describe("what comes back on the next run", () => {
     expect(state().chip.selected?.name).toBe("EEPROM16");
   });
 
+  /** Hold `chipInfo` answers until the returned function is called. */
+  function holdLookups(fake: ReturnType<typeof setup>["fake"]) {
+    const original = fake.chipInfo.bind(fake);
+    const waiting: (() => void)[] = [];
+    fake.chipInfo = (programmer, name) =>
+      new Promise((resolve, reject) => {
+        waiting.push(() => original(programmer, name).then(resolve, reject));
+      });
+    return () => waiting.splice(0).forEach((go) => go());
+  }
+
+  it("doesn't end Auto, or arm an operation beside it, while the lookup was out", async () => {
+    const storage = memoryStorage();
+    settingsStore(storage).saveLastChip("t48", { name: "FLASH32@SOIC8", package: null });
+    const { controller, state, fake } = run(storage, {
+      socket: socketWith("FLASH32@SOIC8", ramp(32)),
+    });
+    const release = holdLookups(fake);
+    const detecting = controller.detect();
+    await soon(() => expect(state().programmer.status).toBe("found"));
+    fake.hold();
+    void controller.autoDetect(8);
+    expect(state().chip.auto?.status).toBe("running");
+    release();
+    await detecting;
+    expect(state().chip.selected).toBeNull();
+    expect(state().chip.auto?.status).toBe("running");
+    expect(operationAvailability(state(), "read").enabled).toBe(false);
+    fake.release();
+  });
+
+  it("doesn't undo a pick and clear made while the lookup was out", async () => {
+    const storage = memoryStorage();
+    settingsStore(storage).saveLastChip("t48", { name: "FLASH32@SOIC8", package: null });
+    const { controller, state, fake } = run(storage);
+    const release = holdLookups(fake);
+    const detecting = controller.detect();
+    await soon(() => expect(state().programmer.status).toBe("found"));
+    controller.selectChip({ name: "EEPROM16", package: null });
+    controller.clearChip();
+    release();
+    await detecting;
+    expect(state().chip.selected).toBeNull();
+  });
+
   it("forgets the chip when it's cleared", async () => {
     const storage = memoryStorage();
     const first = run(storage);
@@ -2316,7 +2361,47 @@ describe("what comes back on the next run", () => {
     expect(state().buffer).toBeNull();
     expect(state().fileBusy).toBeNull();
     expect(notes(state())).toContain("Couldn't reopen /gone.bin from last time");
-    expect(settingsStore(storage).loadLastBuffer()).toBeNull();
+    // Kept: a drive that wasn't mounted yet may be back next time.
+    expect(settingsStore(storage).loadLastBuffer()?.kind).toBe("file");
+  });
+
+  it("says the edits weren't kept when the file had unsaved ones, and only once", async () => {
+    const storage = memoryStorage();
+    const files = { "/a.bin": bytes(1, 2, 3, 4) };
+    const first = run(storage, { files });
+    first.dialogs.open.mockResolvedValue("/a.bin");
+    await first.controller.openFile();
+    first.controller.editBuffer(bytes(9, 2, 3, 4), true);
+
+    const second = run(storage, { files });
+    await second.controller.bufferRestored;
+    expect(second.state().buffer?.bytes).toEqual(bytes(1, 2, 3, 4));
+    expect(notes(second.state())).toContain("Edits made after that weren't saved");
+
+    const third = run(storage, { files });
+    await third.controller.bufferRestored;
+    expect(notes(third.state())).toContain("Reopened /a.bin from last time: 4 bytes.");
+    expect(notes(third.state())).not.toContain("Edits made after");
+  });
+
+  it("doesn't mention edits that were saved, or undone", async () => {
+    const storage = memoryStorage();
+    const files = { "/a.bin": bytes(1, 2, 3, 4) };
+    const first = run(storage, { files });
+    first.dialogs.open.mockResolvedValue("/a.bin");
+    await first.controller.openFile();
+    first.controller.editBuffer(bytes(9, 2, 3, 4), true);
+    first.controller.editBuffer(bytes(1, 2, 3, 4), false);
+    const second = run(storage, { files });
+    await second.controller.bufferRestored;
+    expect(notes(second.state())).not.toContain("Edits made after");
+
+    second.controller.editBuffer(bytes(7, 2, 3, 4), true);
+    await second.controller.save();
+    const third = run(storage, { files: { ...files, ...second.fake.saved } });
+    await third.controller.bufferRestored;
+    expect(third.state().buffer?.bytes).toEqual(bytes(7, 2, 3, 4));
+    expect(notes(third.state())).not.toContain("Edits made after");
   });
 
   it("can't bring back a read that was never saved, and says so once", async () => {

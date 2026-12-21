@@ -12,7 +12,14 @@ import type { ChipRef } from "./state";
  * so the next run can say so.
  */
 export type LastBuffer =
-  | { kind: "file"; path: string; size: number; fingerprint: string }
+  | {
+      kind: "file";
+      path: string;
+      size: number;
+      fingerprint: string;
+      /** The buffer had edits that weren't in the file. They aren't kept. */
+      edited?: boolean;
+    }
   | { kind: "unsaved_read"; chip: string };
 
 /** Where the device screen's settings are read from and written to. */
@@ -56,7 +63,8 @@ function isLastBuffer(value: unknown): value is LastBuffer {
       Number.isInteger(last.size) &&
       last.size >= 0 &&
       typeof last.fingerprint === "string" &&
-      last.fingerprint !== ""
+      last.fingerprint !== "" &&
+      (last.edited === undefined || typeof last.edited === "boolean")
     );
   }
   return last.kind === "unsaved_read" && typeof last.chip === "string" && last.chip !== "";

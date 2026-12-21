@@ -141,6 +141,14 @@ export class DeviceController {
   private readonly restored: Promise<void>;
   /** The remembered algorithm file the engine hasn't taken yet. */
   private unrestored: string | null = null;
+  /** Counts the user's picks, clears and Auto runs: a restore that sees it move steps aside. */
+  private chipChoices = 0;
+  /** The programmer whose list the selected chip was picked from. */
+  private selectedOn: Programmer | null = null;
+  /** A failed lookup of the remembered chip is mentioned once a run. */
+  private chipRestoreNoted = false;
+  /** Whether the remembered file is marked as having edits that aren't in it. */
+  private editsNoted = false;
   /** Settles once last run's buffer file has been reopened, or passed over. */
   readonly bufferRestored: Promise<void>;
 
@@ -436,6 +444,8 @@ export class DeviceController {
       programmer,
     });
     this.recent?.save(this.state.chip.recent);
+    this.chipChoices++;
+    this.selectedOn = programmer;
     this.settings?.saveLastChip(programmer, chip);
     void this.lookUp(programmer, chip.name, true);
   };
@@ -446,8 +456,12 @@ export class DeviceController {
    * comes back: nothing is read from, or done to, the chip in the socket.
    */
   private async restoreChip(): Promise<void> {
-    if (this.state.chip.selected || this.state.running) return;
+    // Auto is the user identifying the part in the socket: it isn't
+    // second-guessed, and selecting a chip would end it.
+    if (this.state.chip.selected || this.state.running || this.state.chip.auto !== null) return;
     const programmer = activeProgrammer(this.state);
+    const choices = this.chipChoices;
+    const query = this.state.chip.query;
     const remembered = this.settings?.loadLastChip(programmer) ?? null;
     if (!remembered) return;
     const label = PROGRAMMERS.find((p) => p.id === programmer)?.label ?? programmer;
@@ -456,13 +470,15 @@ export class DeviceController {
       info = await this.engine.chipInfo(programmer, remembered.name);
     } catch (err) {
       if (isEngineError(err) && err.kind === "unknown_chip") {
-        this.settings?.saveLastChip(programmer, null);
+        // Unless the user has picked something since, which is remembered now.
+        if (this.chipChoices === choices) this.settings?.saveLastChip(programmer, null);
         this.dispatch({
           type: "logged",
           kind: "note",
           text: `${remembered.name}, selected on the ${label} last time, isn't in its chip list any more. Pick a chip.`,
         });
-      } else {
+      } else if (!this.chipRestoreNoted) {
+        this.chipRestoreNoted = true;
         this.dispatch({
           type: "logged",
           kind: "note",
@@ -471,14 +487,19 @@ export class DeviceController {
       }
       return;
     }
-    // The user may have picked something, or started something, meanwhile.
+    // Anything the user did with the picker meanwhile (a pick, a clear,
+    // a search, Auto) or an operation they started wins.
     if (
+      this.chipChoices !== choices ||
       this.state.chip.selected ||
+      this.state.chip.query !== query ||
+      this.state.chip.auto !== null ||
       this.state.running ||
       activeProgrammer(this.state) !== programmer
     ) {
       return;
     }
+    this.selectedOn = programmer;
     this.dispatch({ type: "chip_selected", chip: remembered, programmer });
     this.dispatch({
       type: "lookup",
@@ -499,6 +520,7 @@ export class DeviceController {
    */
   autoDetect = async (pins: SpiPins): Promise<void> => {
     if (!autoAvailability(this.state).enabled) return;
+    this.chipChoices++;
     this.dispatch({ type: "auto_started", pins });
     this.dispatch({ type: "logged", kind: "heading", text: `Auto (${pins}-pin SPI flash)` });
     try {
@@ -528,7 +550,11 @@ export class DeviceController {
   clearChip = (): void => {
     if (this.state.running) return;
     this.dispatch({ type: "chip_cleared" });
-    this.settings?.saveLastChip(activeProgrammer(this.state), null);
+    this.chipChoices++;
+    // Forget it on the list it was picked from, which needn't be the one
+    // in use now.
+    this.settings?.saveLastChip(this.selectedOn ?? activeProgrammer(this.state), null);
+    this.selectedOn = null;
   };
 
   // --- buffer ----------------------------------------------------------
@@ -588,6 +614,7 @@ export class DeviceController {
 
   /** Remember the file the buffer's bytes are in, for the next run. */
   private rememberFile(path: string, bytes: Uint8Array): void {
+    this.editsNoted = false;
     this.settings?.saveLastBuffer({
       kind: "file",
       path,
@@ -623,11 +650,12 @@ export class DeviceController {
       try {
         bytes = Uint8Array.from(await this.engine.loadImage(path));
       } catch (err) {
-        this.settings?.saveLastBuffer(null);
+        // Kept: a drive that isn't mounted yet may be back next time.
+        // Opening or reading anything else replaces it.
         this.dispatch({
           type: "logged",
           kind: "note",
-          text: `Couldn't reopen ${path} from last time: ${errorMessage(err)}.`,
+          text: `Couldn't reopen ${path} from last time: ${errorMessage(err)}. Open a file to carry on.`,
         });
         return;
       }
@@ -645,8 +673,11 @@ export class DeviceController {
       this.dispatch({
         type: "logged",
         kind: "note",
-        text: `Reopened ${path} from last time: ${formatByteCount(bytes.length)}.`,
+        text: last.edited
+          ? `Reopened ${path} from last time, as it was last saved: ${formatByteCount(bytes.length)}. Edits made after that weren't saved, and aren't here.`
+          : `Reopened ${path} from last time: ${formatByteCount(bytes.length)}.`,
       });
+      if (last.edited) this.rememberFile(path, bytes);
     } finally {
       this.dispatch({ type: "file_finished" });
     }
@@ -765,6 +796,16 @@ export class DeviceController {
   /** The hex editor changed the buffer. */
   editBuffer = (bytes: Uint8Array, edited: boolean): void => {
     this.dispatch({ type: "buffer_edited", bytes, edited });
+    // Mark the remembered file when the buffer stops matching it, so the
+    // next run says the edits weren't kept instead of reopening it as if
+    // nothing was lost. Only on a change: not on every keystroke.
+    const buffer = this.state.buffer;
+    const unsaved = unsavedBuffer(buffer) === "edits";
+    if (unsaved === this.editsNoted || !buffer?.path) return;
+    const last = this.settings?.loadLastBuffer() ?? null;
+    if (last?.kind !== "file" || last.path !== buffer.path) return;
+    this.editsNoted = unsaved;
+    this.settings?.saveLastBuffer({ ...last, edited: unsaved });
   };
 
   // --- operations ------------------------------------------------------

@@ -152,9 +152,10 @@ selection comes back: nothing is read from the chip, and nothing is done to it.
 The buffer comes back as its file. burnwright remembers the path of the last
 file you opened or saved, plus a fingerprint of its bytes, and reopens it at
 startup only if it's still there and unchanged. A file that changed since is
-left alone — those aren't the bytes you last saw — and the log says why. A
-chip read you never saved can't come back; the log says that too. Save a read
-you want to keep. Needs burnwright 0.27.0 or later.
+left alone — those aren't the bytes you last saw — and the log says why. Edits
+you never saved don't come back either: the file reopens as it was last saved,
+and the log says the edits are gone. Same for a chip read you never saved.
+Save what you want to keep. Needs burnwright 0.27.0 or later.
 
 ## Appearance and themes
 
