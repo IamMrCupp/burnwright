@@ -194,6 +194,10 @@ describe("programmer bar", () => {
       settings: {
         loadAlgorithmPath: () => "/home/me/xgecu/algorithm.xml",
         saveAlgorithmPath: () => {},
+        loadLastChip: () => null,
+        saveLastChip: () => {},
+        loadLastBuffer: () => null,
+        saveLastBuffer: () => {},
       },
     });
     render(<DeviceScreen controller={controller} footer="burnwright test" />);

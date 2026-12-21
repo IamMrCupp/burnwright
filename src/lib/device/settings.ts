@@ -1,6 +1,26 @@
 // Settings kept between runs in the webview's localStorage. The Rust side
 // holds them for the session only, so the controller hands them back at
 // startup.
+import { PROGRAMMERS, type Programmer } from "../engine";
+import type { ChipRef } from "./state";
+
+/**
+ * What the buffer held when burnwright last had it. A file is kept as its
+ * path and a fingerprint of the bytes it had then, never the bytes: a
+ * 16 MiB image doesn't belong in localStorage, and the file is the user's.
+ * A chip read that was never saved can't come back; it's only remembered
+ * so the next run can say so.
+ */
+export type LastBuffer =
+  | {
+      kind: "file";
+      path: string;
+      size: number;
+      fingerprint: string;
+      /** The buffer had edits that weren't in the file. They aren't kept. */
+      edited?: boolean;
+    }
+  | { kind: "unsaved_read"; chip: string };
 
 /** Where the device screen's settings are read from and written to. */
 export interface SettingsStore {
@@ -8,9 +28,47 @@ export interface SettingsStore {
   loadAlgorithmPath(): string | null;
   /** Remember it; `null` forgets it. */
   saveAlgorithmPath(path: string | null): void;
+  /** The chip last selected on `programmer`, if any. */
+  loadLastChip(programmer: Programmer): ChipRef | null;
+  /** Remember it; `null` forgets it. */
+  saveLastChip(programmer: Programmer, chip: ChipRef | null): void;
+  /** What the buffer last held, if anything worth mentioning. */
+  loadLastBuffer(): LastBuffer | null;
+  /** Remember it; `null` forgets it. */
+  saveLastBuffer(last: LastBuffer | null): void;
 }
 
 const ALGORITHM_KEY = "burnwright.algorithmPath";
+const CHIPS_KEY = "burnwright.lastChips";
+const BUFFER_KEY = "burnwright.lastBuffer";
+
+function isChipRef(value: unknown): value is ChipRef {
+  if (typeof value !== "object" || value === null) return false;
+  const chip = value as Partial<ChipRef>;
+  return (
+    typeof chip.name === "string" &&
+    chip.name !== "" &&
+    (chip.package === null || typeof chip.package === "string")
+  );
+}
+
+function isLastBuffer(value: unknown): value is LastBuffer {
+  if (typeof value !== "object" || value === null) return false;
+  const last = value as Record<string, unknown>;
+  if (last.kind === "file") {
+    return (
+      typeof last.path === "string" &&
+      last.path.trim() !== "" &&
+      typeof last.size === "number" &&
+      Number.isInteger(last.size) &&
+      last.size >= 0 &&
+      typeof last.fingerprint === "string" &&
+      last.fingerprint !== "" &&
+      (last.edited === undefined || typeof last.edited === "boolean")
+    );
+  }
+  return last.kind === "unsaved_read" && typeof last.chip === "string" && last.chip !== "";
+}
 
 /**
  * A store over `storage` (the browser's `localStorage`). Only the path is
@@ -20,6 +78,33 @@ const ALGORITHM_KEY = "burnwright.algorithmPath";
 export function settingsStore(
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem">,
 ): SettingsStore {
+  const readJson = (key: string): unknown => {
+    try {
+      const raw = storage.getItem(key);
+      return raw === null ? null : (JSON.parse(raw) as unknown);
+    } catch {
+      return null;
+    }
+  };
+  const write = (key: string, value: unknown): void => {
+    try {
+      if (value === null) storage.removeItem(key);
+      else storage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Not worth interrupting anyone for.
+    }
+  };
+  /** The remembered chips, by programmer, with anything malformed left out. */
+  const chips = (): Partial<Record<Programmer, ChipRef>> => {
+    const parsed = readJson(CHIPS_KEY);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    const out: Partial<Record<Programmer, ChipRef>> = {};
+    for (const { id } of PROGRAMMERS) {
+      const chip = (parsed as Record<string, unknown>)[id];
+      if (isChipRef(chip)) out[id] = { name: chip.name, package: chip.package };
+    }
+    return out;
+  };
   return {
     loadAlgorithmPath() {
       try {
@@ -36,6 +121,22 @@ export function settingsStore(
       } catch {
         // Not worth interrupting anyone for.
       }
+    },
+    loadLastChip(programmer) {
+      return chips()[programmer] ?? null;
+    },
+    saveLastChip(programmer, chip) {
+      const all = chips();
+      if (chip === null) delete all[programmer];
+      else all[programmer] = { name: chip.name, package: chip.package };
+      write(CHIPS_KEY, Object.keys(all).length === 0 ? null : all);
+    },
+    loadLastBuffer() {
+      const parsed = readJson(BUFFER_KEY);
+      return isLastBuffer(parsed) ? parsed : null;
+    },
+    saveLastBuffer(last) {
+      write(BUFFER_KEY, last);
     },
   };
 }
