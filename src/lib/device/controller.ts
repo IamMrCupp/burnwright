@@ -27,6 +27,7 @@ import {
   isEngineError,
   isNoProgrammer,
   mutatesDevice,
+  PROGRAMMERS,
   type ChipEntry,
   type EngineApi,
   type OperationOptions,
@@ -35,6 +36,7 @@ import {
   type SpiPins,
 } from "../engine";
 import { isSizeMismatch } from "./chip";
+import { fingerprint } from "./fingerprint";
 import { fileName, formatByteCount, formatOffset, regionFileName } from "./format";
 import {
   blankOutcome,
@@ -139,6 +141,8 @@ export class DeviceController {
   private readonly restored: Promise<void>;
   /** The remembered algorithm file the engine hasn't taken yet. */
   private unrestored: string | null = null;
+  /** Settles once last run's buffer file has been reopened, or passed over. */
+  readonly bufferRestored: Promise<void>;
 
   /** Cancels the running operation. */
   private abort: AbortController | null = null;
@@ -159,6 +163,7 @@ export class DeviceController {
     this.closeWindow = deps.closeWindow ?? (() => {});
     this.state = initialState(deps.recent?.load() ?? []);
     this.restored = this.restoreAlgorithmFile();
+    this.bufferRestored = this.restoreBuffer();
   }
 
   // --- store -----------------------------------------------------------
@@ -207,6 +212,7 @@ export class DeviceController {
       this.dispatch({ type: "detect_found", device });
       // The file can come and go between detects; look again each time.
       if (needsAlgorithmFile(this.state)) await this.refreshAlgorithms();
+      await this.restoreChip();
     } catch (err) {
       if (isNoProgrammer(err)) {
         await this.reportNoProgrammer();
@@ -430,8 +436,61 @@ export class DeviceController {
       programmer,
     });
     this.recent?.save(this.state.chip.recent);
+    this.settings?.saveLastChip(programmer, chip);
     void this.lookUp(programmer, chip.name, true);
   };
+
+  /**
+   * Select the chip that was selected on this programmer last time, when
+   * nothing is selected yet and minipro still knows it. Only the selection
+   * comes back: nothing is read from, or done to, the chip in the socket.
+   */
+  private async restoreChip(): Promise<void> {
+    if (this.state.chip.selected || this.state.running) return;
+    const programmer = activeProgrammer(this.state);
+    const remembered = this.settings?.loadLastChip(programmer) ?? null;
+    if (!remembered) return;
+    const label = PROGRAMMERS.find((p) => p.id === programmer)?.label ?? programmer;
+    let info;
+    try {
+      info = await this.engine.chipInfo(programmer, remembered.name);
+    } catch (err) {
+      if (isEngineError(err) && err.kind === "unknown_chip") {
+        this.settings?.saveLastChip(programmer, null);
+        this.dispatch({
+          type: "logged",
+          kind: "note",
+          text: `${remembered.name}, selected on the ${label} last time, isn't in its chip list any more. Pick a chip.`,
+        });
+      } else {
+        this.dispatch({
+          type: "logged",
+          kind: "note",
+          text: `Couldn't look up ${remembered.name}, selected on the ${label} last time: ${plainMessage(err)}. Pick it again to use it.`,
+        });
+      }
+      return;
+    }
+    // The user may have picked something, or started something, meanwhile.
+    if (
+      this.state.chip.selected ||
+      this.state.running ||
+      activeProgrammer(this.state) !== programmer
+    ) {
+      return;
+    }
+    this.dispatch({ type: "chip_selected", chip: remembered, programmer });
+    this.dispatch({
+      type: "lookup",
+      key: lookupKey(programmer, remembered.name),
+      lookup: { status: "ready", info },
+    });
+    this.dispatch({
+      type: "logged",
+      kind: "note",
+      text: `Selected ${remembered.name} again: it was selected on the ${label} last time. Nothing was read from the chip.`,
+    });
+  }
 
   /**
    * Auto: read the ID of the 25-series SPI flash in the socket and list the
@@ -469,6 +528,7 @@ export class DeviceController {
   clearChip = (): void => {
     if (this.state.running) return;
     this.dispatch({ type: "chip_cleared" });
+    this.settings?.saveLastChip(activeProgrammer(this.state), null);
   };
 
   // --- buffer ----------------------------------------------------------
@@ -512,6 +572,7 @@ export class DeviceController {
       try {
         const bytes = Uint8Array.from(await this.engine.loadImage(path));
         this.dispatch({ type: "buffer_loaded", bytes, source: { kind: "file", path } });
+        this.rememberFile(path, bytes);
         this.dispatch({
           type: "logged",
           kind: "note",
@@ -520,6 +581,72 @@ export class DeviceController {
       } catch (err) {
         this.fileFailed(`Couldn't open ${fileName(path)}: ${errorMessage(err)}`);
       }
+    } finally {
+      this.dispatch({ type: "file_finished" });
+    }
+  }
+
+  /** Remember the file the buffer's bytes are in, for the next run. */
+  private rememberFile(path: string, bytes: Uint8Array): void {
+    this.settings?.saveLastBuffer({
+      kind: "file",
+      path,
+      size: bytes.length,
+      fingerprint: fingerprint(bytes),
+    });
+  }
+
+  /**
+   * Reopen the file the buffer held last run, if it's still there and
+   * still holds the same bytes. A file that changed since isn't loaded: its
+   * bytes aren't the ones the user last saw. A chip read that was never
+   * saved is gone, and the log says so instead of showing nothing.
+   */
+  private async restoreBuffer(): Promise<void> {
+    const last = this.settings?.loadLastBuffer() ?? null;
+    if (!last) return;
+    if (last.kind === "unsaved_read") {
+      this.settings?.saveLastBuffer(null);
+      this.dispatch({
+        type: "logged",
+        kind: "note",
+        text: `The buffer last time was a read of ${last.chip} that was never saved to a file, so there's nothing to reopen.`,
+      });
+      return;
+    }
+    if (this.state.buffer || this.state.running || this.state.fileBusy) return;
+    const { path } = last;
+    pathMasker.remember(path);
+    this.dispatch({ type: "file_started", what: "opening" });
+    try {
+      let bytes: Uint8Array;
+      try {
+        bytes = Uint8Array.from(await this.engine.loadImage(path));
+      } catch (err) {
+        this.settings?.saveLastBuffer(null);
+        this.dispatch({
+          type: "logged",
+          kind: "note",
+          text: `Couldn't reopen ${path} from last time: ${errorMessage(err)}.`,
+        });
+        return;
+      }
+      if (bytes.length !== last.size || fingerprint(bytes) !== last.fingerprint) {
+        this.settings?.saveLastBuffer(null);
+        this.dispatch({
+          type: "logged",
+          kind: "note",
+          text: `${path} has changed since burnwright last had it open, so it wasn't reopened. Open it to use it as it is now.`,
+        });
+        return;
+      }
+      if (this.state.buffer) return;
+      this.dispatch({ type: "buffer_loaded", bytes, source: { kind: "file", path } });
+      this.dispatch({
+        type: "logged",
+        kind: "note",
+        text: `Reopened ${path} from last time: ${formatByteCount(bytes.length)}.`,
+      });
     } finally {
       this.dispatch({ type: "file_finished" });
     }
@@ -559,6 +686,7 @@ export class DeviceController {
       try {
         await this.engine.saveImage(path, Array.from(bytes));
         this.dispatch({ type: "buffer_saved", path, bytes });
+        this.rememberFile(path, bytes);
         this.dispatch({
           type: "logged",
           kind: "note",
@@ -826,6 +954,8 @@ export class DeviceController {
         case "read": {
           const bytes = Uint8Array.from(await this.engine.read(chip, "code", options));
           this.dispatch({ type: "buffer_loaded", bytes, source: { kind: "chip", chip } });
+          // Last run's file isn't what's on screen any more.
+          this.settings?.saveLastBuffer({ kind: "unsaved_read", chip });
           outcome = readOutcome(chip, bytes.length, info.memory?.bytes ?? null);
           break;
         }

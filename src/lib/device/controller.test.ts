@@ -2195,3 +2195,150 @@ describe("closing the window", () => {
     expect(state().confirm).toEqual({ kind: "close", stop: null, unsaved: "read" });
   });
 });
+
+describe("what comes back on the next run", () => {
+  /** A run of burnwright over `storage`, and the files on disk. */
+  function run(storage: ReturnType<typeof memoryStorage>, options: FakeEngineOptions = {}) {
+    return setup(options, settingsStore(storage));
+  }
+  const notes = (state: ReturnType<ReturnType<typeof setup>["state"]>) => logText(state.log);
+
+  it("selects last run's chip again at detect, and does nothing to it", async () => {
+    const storage = memoryStorage();
+    const first = run(storage);
+    await first.ready("FLASH32@SOIC8");
+
+    const { controller, state, commands } = run(storage);
+    expect(state().chip.selected).toBeNull();
+    await controller.detect();
+    expect(state().chip.selected).toEqual({ name: "FLASH32@SOIC8", package: null });
+    expect(selectedLookup(state())?.status).toBe("ready");
+    expect(notes(state())).toContain("Selected FLASH32@SOIC8 again");
+    expect(commands()).toEqual(["detect", "chipInfo"]);
+  });
+
+  it("leaves a chip alone that was picked before the detect finished", async () => {
+    const storage = memoryStorage();
+    settingsStore(storage).saveLastChip("t48", { name: "FLASH32@SOIC8", package: null });
+    const { controller, state } = run(storage);
+    controller.selectChip({ name: "EEPROM16", package: null });
+    await controller.detect();
+    expect(state().chip.selected?.name).toBe("EEPROM16");
+  });
+
+  it("forgets the chip when it's cleared", async () => {
+    const storage = memoryStorage();
+    const first = run(storage);
+    await first.ready("FLASH32@SOIC8");
+    first.controller.clearChip();
+
+    const { controller, state } = run(storage);
+    await controller.detect();
+    expect(state().chip.selected).toBeNull();
+  });
+
+  it("only brings a chip back on the programmer it was picked on", async () => {
+    const storage = memoryStorage();
+    settingsStore(storage).saveLastChip("t56", { name: "T56ONLY", package: null });
+    const { controller, state } = run(storage);
+    await controller.detect();
+    expect(state().chip.selected).toBeNull();
+  });
+
+  it("says so, and forgets it, when minipro no longer knows the chip", async () => {
+    const storage = memoryStorage();
+    settingsStore(storage).saveLastChip("t48", { name: "GONE@SOIC8", package: null });
+    const { controller, state } = run(storage);
+    await controller.detect();
+    expect(state().chip.selected).toBeNull();
+    expect(notes(state())).toContain("GONE@SOIC8, selected on the T48 last time, isn't in its chip list");
+    expect(settingsStore(storage).loadLastChip("t48")).toBeNull();
+  });
+
+  it("reopens last run's file before anything else happens", async () => {
+    const storage = memoryStorage();
+    const files = { "/a.bin": bytes(1, 2, 3, 4) };
+    const first = run(storage, { files });
+    first.dialogs.open.mockResolvedValue("/a.bin");
+    await first.controller.openFile();
+
+    const { controller, state, dialogs } = run(storage, { files });
+    expect(state().fileBusy).toBe("opening");
+    await controller.bufferRestored;
+    expect(state().fileBusy).toBeNull();
+    expect(state().buffer?.bytes).toEqual(bytes(1, 2, 3, 4));
+    expect(state().buffer?.path).toBe("/a.bin");
+    expect(unsavedBuffer(state().buffer)).toBeNull();
+    expect(dialogs.open).not.toHaveBeenCalled();
+    expect(notes(state())).toContain("Reopened /a.bin from last time: 4 bytes.");
+  });
+
+  it("reopens the file the buffer was last saved to", async () => {
+    const storage = memoryStorage();
+    const first = run(storage, { socket: socketWith("EEPROM16", ramp(16, 0x40)) });
+    await first.ready("EEPROM16");
+    first.controller.run("read");
+    await first.idle();
+    first.dialogs.save.mockResolvedValue("/out/dump.bin");
+    await first.controller.save();
+
+    const { controller, state } = run(storage, { files: { ...first.fake.saved } });
+    await controller.bufferRestored;
+    expect(state().buffer?.bytes).toEqual(ramp(16, 0x40));
+    expect(state().buffer?.path).toBe("/out/dump.bin");
+  });
+
+  it("doesn't reopen a file that changed since, and says why", async () => {
+    const storage = memoryStorage();
+    const files = { "/a.bin": bytes(1, 2, 3, 4) };
+    const first = run(storage, { files });
+    first.dialogs.open.mockResolvedValue("/a.bin");
+    await first.controller.openFile();
+    files["/a.bin"] = bytes(1, 2, 3, 5);
+
+    const { controller, state } = run(storage, { files });
+    await controller.bufferRestored;
+    expect(state().buffer).toBeNull();
+    expect(notes(state())).toContain("/a.bin has changed since burnwright last had it open");
+    expect(settingsStore(storage).loadLastBuffer()).toBeNull();
+  });
+
+  it("says so when last run's file is gone", async () => {
+    const storage = memoryStorage();
+    settingsStore(storage).saveLastBuffer({
+      kind: "file",
+      path: "/gone.bin",
+      size: 4,
+      fingerprint: "0123456789abcdef",
+    });
+    const { controller, state } = run(storage);
+    await controller.bufferRestored;
+    expect(state().buffer).toBeNull();
+    expect(state().fileBusy).toBeNull();
+    expect(notes(state())).toContain("Couldn't reopen /gone.bin from last time");
+    expect(settingsStore(storage).loadLastBuffer()).toBeNull();
+  });
+
+  it("can't bring back a read that was never saved, and says so once", async () => {
+    const storage = memoryStorage();
+    const files = { "/a.bin": bytes(1, 2, 3, 4) };
+    const first = run(storage, { files, socket: socketWith("EEPROM16", ramp(16)) });
+    first.dialogs.open.mockResolvedValue("/a.bin");
+    await first.controller.openFile();
+    await first.ready("EEPROM16");
+    first.controller.run("read");
+    await first.idle();
+
+    const second = run(storage, { files });
+    await second.controller.bufferRestored;
+    // Not /a.bin: that isn't what was on screen any more.
+    expect(second.state().buffer).toBeNull();
+    expect(notes(second.state())).toContain(
+      "The buffer last time was a read of EEPROM16 that was never saved to a file",
+    );
+
+    const third = run(storage, { files });
+    await third.controller.bufferRestored;
+    expect(notes(third.state())).not.toContain("never saved");
+  });
+});

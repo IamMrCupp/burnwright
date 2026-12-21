@@ -142,6 +142,20 @@ Xgpro T76 V13.19 with firmware 00.1.17. A file that doesn't match gets you
 "minipro can't use the algorithm file" or a chip ID that reads wrong. More in
 [docs/minipro-sidecar.md](docs/minipro-sidecar.md#the-t76s-algorithm-file).
 
+## Picking up after a restart
+
+Close burnwright, or let an upgrade relaunch it, and it comes back where you
+left off — mostly. The chip you had selected is selected again at the next
+detect, on the same programmer, as long as minipro still knows it. Only the
+selection comes back: nothing is read from the chip, and nothing is done to it.
+
+The buffer comes back as its file. burnwright remembers the path of the last
+file you opened or saved, plus a fingerprint of its bytes, and reopens it at
+startup only if it's still there and unchanged. A file that changed since is
+left alone — those aren't the bytes you last saw — and the log says why. A
+chip read you never saved can't come back; the log says that too. Save a read
+you want to keep. Needs burnwright 0.27.0 or later.
+
 ## Appearance and themes
 
 burnwright has a light and a dark look. **Appearance**, at the bottom of the
