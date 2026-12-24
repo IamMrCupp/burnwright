@@ -203,6 +203,8 @@ describe("auto", () => {
     // All ones and all zeroes are what a socket reads with nothing answering.
     expect(autoSummary("0xFFFFFF", 0)).toMatch(/^Nothing answered: the ID reads 0xFFFFFF\./);
     expect(autoSummary("0x000000", 3)).toMatch(/^Nothing answered: the ID reads 0x000000\./);
+    expect(autoSummary("0x000000", 0, "t48")).not.toMatch(/T76/);
+    expect(autoSummary("0x000000", 0, "t76")).toMatch(/On a T76, .* pin 1 facing the lever\.$/);
     expect(autoSummary(null, 0)).toBe("minipro didn't say what ID the chip answered with.");
   });
 

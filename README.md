@@ -142,6 +142,19 @@ Xgpro T76 V13.19 with firmware 00.1.17. A file that doesn't match gets you
 "minipro can't use the algorithm file" or a chip ID that reads wrong. More in
 [docs/minipro-sidecar.md](docs/minipro-sidecar.md#the-t76s-algorithm-file).
 
+## T76: where the chip goes
+
+The T76 takes chips the opposite way round to the T48. Anything shorter than
+the 48-pin socket goes at the USB end with pin 1 facing the lever — on a T48
+it's the USB end too, but pin 1 faces USB. The outline moulded on the case
+shows it.
+
+An 8-pin chip sits in the last four rows. With a SOIC adapter it's the
+adapter's pins that have to land there, even if the rest of it hangs over the
+end. Get it wrong and the chip ID reads `0x0000`, which looks a lot like a dead
+chip. It isn't. burnwright gives the rows for the chip you picked under
+Position in the Chip panel.
+
 ## Picking up after a restart
 
 Close burnwright, or let an upgrade relaunch it, and it comes back where you

@@ -390,6 +390,17 @@ describe("algorithm file", () => {
     expect(t48.state().algorithms).toBeNull();
   });
 
+  it("never asks a T76 for a pin check: its minipro fails every pin", async () => {
+    const { controller, state, ready, idle, fake } = setup(
+      t76({ algorithmFile: MY_ALGORITHMS }),
+    );
+    await ready("FLASH32@SOIC8");
+    controller.run("check");
+    await idle();
+    expect(last(fake.calls)).toMatchObject({ command: "checkChip", pinCheck: false });
+    expect(state().outcome?.title).toBe("Chip check passed");
+  });
+
   it("says in plain words why a T76 operation failed without the file", async () => {
     const { controller, state, ready, idle } = setup(t76());
     await ready("FLASH32@SOIC8");

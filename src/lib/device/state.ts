@@ -15,7 +15,7 @@ import {
   type ProgressEvent,
   type SpiPins,
 } from "../engine";
-import { checkSize, chipListOf, type SizeCheck } from "./chip";
+import { checkSize, chipListOf, T76_PLACEMENT, type SizeCheck } from "./chip";
 
 /** What the screen can do to a chip. `check` is the ID and pin-contact test. */
 export type OpKind = "read" | "verify" | "blank_check" | "erase" | "write" | "check";
@@ -107,10 +107,15 @@ export type AutoDetectState =
 export const NO_ANSWER_IDS: readonly string[] = ["0xFFFFFF", "0x000000"];
 
 /** What Auto found, in a sentence: for the log, and over the list in the Chip panel. */
-export function autoSummary(id: string | null, count: number): string {
+export function autoSummary(
+  id: string | null,
+  count: number,
+  programmer: Programmer | null = null,
+): string {
   if (id === null) return "minipro didn't say what ID the chip answered with.";
   if (NO_ANSWER_IDS.includes(id)) {
-    return `Nothing answered: the ID reads ${id}. Check the chip is in the socket or adapter the right way round, and that it's a 25-series SPI flash.`;
+    const text = `Nothing answered: the ID reads ${id}. Check the chip is in the socket or adapter the right way round, and that it's a 25-series SPI flash.`;
+    return programmer === "t76" ? `${text} ${T76_PLACEMENT}` : text;
   }
   if (count === 0) {
     return `The chip answers ${id}, and nothing in minipro's list does. Look it up by the marking on the chip instead.`;

@@ -14,6 +14,7 @@ import {
   memorySummary,
   programmerLabel,
   socketDescription,
+  socketPlacement,
 } from "../../lib/device/chip";
 import { formatByteCount, formatCount, joinList } from "../../lib/device/format";
 import {
@@ -216,7 +217,15 @@ export const ChipPicker = memo(function ChipPicker({
         </select>
       </div>
       {!auto && <p className="hint">{AUTO_HINT}</p>}
-      {auto && <AutoResult auto={auto} busy={busy} onSelect={onSelect} onClose={onCloseAuto} />}
+      {auto && (
+        <AutoResult
+          auto={auto}
+          programmer={programmer}
+          busy={busy}
+          onSelect={onSelect}
+          onClose={onCloseAuto}
+        />
+      )}
 
       {query.trim() === "" && recent.length > 0 && (
         <div className="chip-recent">
@@ -269,11 +278,13 @@ export const ChipPicker = memo(function ChipPicker({
 /** What Auto found: the ID, and the parts to pick from. */
 function AutoResult({
   auto,
+  programmer,
   busy,
   onSelect,
   onClose,
 }: {
   auto: NonNullable<ChipState["auto"]>;
+  programmer: Programmer;
   busy: boolean;
   onSelect: (chip: ChipRef) => void;
   onClose: () => void;
@@ -299,7 +310,7 @@ function AutoResult({
         </p>
       ) : (
         <>
-          <p role="status">{autoSummary(auto.id, auto.chips.length)}</p>
+          <p role="status">{autoSummary(auto.id, auto.chips.length, programmer)}</p>
           {auto.chips.length > 0 && (
             <ul className="chip-auto-list">
               {auto.chips.map((entry) => (
@@ -325,6 +336,7 @@ function AutoResult({
 
 function ChipDetails({ info, programmer }: { info: ChipInfo; programmer: Programmer }) {
   const socket = socketDescription(info);
+  const placement = socketPlacement(info, programmer);
   const warning = availabilityWarning(info, programmer);
   const dataSizes = info.memory?.data_sizes ?? [];
   return (
@@ -346,6 +358,12 @@ function ChipDetails({ info, programmer }: { info: ChipInfo; programmer: Program
           <div>
             <dt>Fits</dt>
             <dd>{socket}</dd>
+          </div>
+        )}
+        {placement && (
+          <div>
+            <dt>Position</dt>
+            <dd>{placement}</dd>
           </div>
         )}
         {info.icsp && (
