@@ -51,6 +51,8 @@ export interface FakeSocket {
 export interface FakeEngineOptions {
   /** The programmer on USB; `null` for none. Default: a T48. */
   programmer?: DeviceInfo | null;
+  /** More programmers on USB beside `programmer`, which can then be picked between. */
+  alsoPlugged?: DeviceInfo[];
   /** The chip database. Default: `FAKE_CHIPS`. */
   chips?: FakeChip[];
   /** The chip in the socket; `null` for an empty socket. */
@@ -88,8 +90,12 @@ export interface FakeCall {
 export interface FakeEngine extends DeviceEngine {
   /** Every call so far, in order. */
   calls: FakeCall[];
-  /** The programmer on USB. Assign to plug one in or pull it. */
+  /** The programmer on USB, or the one in use of several. Assign to plug one in or pull it. */
   programmer: DeviceInfo | null;
+  /** What's on USB when there's more than one, by id. Assign to pull one. */
+  bus: { id: string; device: DeviceInfo }[];
+  /** The `usb` the last `detect` was given. */
+  usb: string | null;
   /** The chip in the socket. Assign to swap it. */
   socket: FakeSocket | null;
   /** Files written by `saveImage`, by path. */
@@ -596,9 +602,18 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
     opts.onProgress?.({ type: "info", message: "Verification OK" });
   }
 
+  const onUsb = options.programmer === undefined ? T48 : options.programmer;
   const fake: FakeEngine = {
     calls: [],
-    programmer: options.programmer === undefined ? T48 : options.programmer,
+    programmer: onUsb,
+    bus:
+      onUsb && options.alsoPlugged
+        ? [onUsb, ...options.alsoPlugged].map((device, i) => ({
+            id: `a466:${device.programmer === "T76" ? "1a86" : "0a53"}@1-${i + 1}`,
+            device,
+          }))
+        : [],
+    usb: null,
     socket: options.socket === undefined ? null : options.socket,
     saved: {},
     hold() {
@@ -628,8 +643,20 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
       return algorithmStatus();
     },
 
-    async detect(opts = {}) {
+    // Not in `calls`: it's part of every detect.
+    async listProgrammers() {
+      return fake.bus.map(({ id, device }) => ({
+        id,
+        port: id.split("@")[1],
+        model: fake.bus.length > 1 ? device.programmer : null,
+        models: device.programmer === "T76" ? "T76" : "TL866II+ / T48 / T56",
+      }));
+    },
+
+    async detect(usb = null, opts = {}) {
       fake.calls.push({ command: "detect" });
+      fake.usb = usb;
+      if (usb !== null) fake.programmer = fake.bus.find((p) => p.id === usb)?.device ?? null;
       opts.onProgress?.({ type: "command", line: "minipro -k" });
       await step("operation", false, opts.signal);
       const programmer = fake.programmer;

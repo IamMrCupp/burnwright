@@ -4,6 +4,7 @@
 import {
   programmerFromModel,
   type AlgorithmFile,
+  type AttachedProgrammer,
   type ChipEntry,
   type ChipInfo,
   type ChipSearch,
@@ -79,6 +80,10 @@ export interface ProgrammerState {
   diagnosing: boolean;
   /** Why detect failed, when `status` is `error`. */
   error: string | null;
+  /** Every programmer on USB at the last detect. Empty when minipro can't list them. */
+  attached: AttachedProgrammer[];
+  /** The one detect asked, by its `id`. `null` when minipro chose. */
+  usb: string | null;
   /**
    * The model whose chip list is searched while no programmer is detected
    * (or the detected one has no list of its own): the last one detected,
@@ -304,6 +309,8 @@ export function initialState(recent: RecentChip[] = []): DeviceState {
       diagnosis: null,
       diagnosing: false,
       error: null,
+      attached: [],
+      usb: null,
       manual: "t48",
     },
     algorithms: null,
@@ -331,6 +338,7 @@ export function initialState(recent: RecentChip[] = []): DeviceState {
 
 export type Action =
   | { type: "detect_started" }
+  | { type: "programmers_listed"; attached: AttachedProgrammer[]; usb: string | null }
   | { type: "detect_found"; device: DeviceInfo }
   | { type: "detect_none" }
   | { type: "diagnosed"; diagnosis: Diagnosis | null }
@@ -386,6 +394,11 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
           diagnosing: false,
           error: null,
         },
+      };
+    case "programmers_listed":
+      return {
+        ...state,
+        programmer: { ...state.programmer, attached: action.attached, usb: action.usb },
       };
     case "detect_found":
       return withProgrammer(state, {
@@ -720,6 +733,26 @@ function applyProgress(state: DeviceState, event: ProgressEvent): DeviceState {
 }
 
 // --- selectors ---------------------------------------------------------
+
+/**
+ * What to call `programmer` in a list with `all` the others: its model, and
+ * the port it's in when another one goes by the same name.
+ */
+export function attachedLabel(
+  programmer: AttachedProgrammer,
+  all: readonly AttachedProgrammer[],
+): string {
+  const name = (p: AttachedProgrammer) => p.model ?? p.models;
+  const twins = all.filter((p) => name(p) === name(programmer)).length > 1;
+  return twins ? `${name(programmer)} (USB port ${programmer.port})` : name(programmer);
+}
+
+/** The programmer in use, by name, when there's another it could be mistaken for. */
+export function programmerAmongSeveral(state: DeviceState): string | null {
+  const { attached, usb } = state.programmer;
+  const used = attached.find((p) => p.id === usb);
+  return used && attached.length > 1 ? attachedLabel(used, attached) : null;
+}
 
 /** The detected programmer's chip-list id, or `null` when none is detected or it has no list. */
 export function detectedProgrammer(state: DeviceState): Programmer | null {

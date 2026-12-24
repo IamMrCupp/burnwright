@@ -53,6 +53,7 @@ import type { RecentStore } from "./recent";
 import type { SettingsStore } from "./settings";
 import {
   activeProgrammer,
+  attachedLabel,
   autoAvailability,
   autoSummary,
   bufferSizeCheck,
@@ -77,6 +78,7 @@ import {
 /** The engine commands the screen uses. */
 export type DeviceEngine = Pick<
   EngineApi,
+  | "listProgrammers"
   | "detect"
   | "diagnoseProgrammer"
   | "algorithmFile"
@@ -141,6 +143,8 @@ export class DeviceController {
   private readonly restored: Promise<void>;
   /** The remembered algorithm file the engine hasn't taken yet. */
   private unrestored: string | null = null;
+  /** The programmer the user picked, by USB id. It may not be plugged in. */
+  private programmerPick: string | null;
   /** Counts the user's picks, clears and Auto runs: a restore that sees it move steps aside. */
   private chipChoices = 0;
   /** The programmer whose list the selected chip was picked from. */
@@ -170,6 +174,7 @@ export class DeviceController {
     this.settings = deps.settings;
     this.closeWindow = deps.closeWindow ?? (() => {});
     this.state = initialState(deps.recent?.load() ?? []);
+    this.programmerPick = deps.settings?.loadProgrammerPick() ?? null;
     this.restored = this.restoreAlgorithmFile();
     this.bufferRestored = this.restoreBuffer();
   }
@@ -215,8 +220,9 @@ export class DeviceController {
     // again if it didn't take it the first time.
     await this.restored;
     if (this.unrestored !== null) await this.applyRemembered(this.unrestored);
+    const usb = await this.listProgrammers();
     try {
-      const device = await this.engine.detect({ onProgress: this.onProgress });
+      const device = await this.engine.detect(usb, { onProgress: this.onProgress });
       this.dispatch({ type: "detect_found", device });
       // The file can come and go between detects; look again each time.
       if (needsAlgorithmFile(this.state)) await this.refreshAlgorithms();
@@ -231,6 +237,37 @@ export class DeviceController {
       }
     }
     this.programmerMayHaveChanged(before);
+  };
+
+  /**
+   * See what's on USB and settle which one to use: the user's pick while
+   * it's plugged in, else the first. Returns its id, or `null` to leave it
+   * to minipro.
+   */
+  private async listProgrammers(): Promise<string | null> {
+    // Without a list there's no choice to make; detect says what's wrong.
+    const attached = await this.engine.listProgrammers().catch(() => []);
+    const used = attached.find((p) => p.id === this.programmerPick) ?? attached[0];
+    this.dispatch({ type: "programmers_listed", attached, usb: used?.id ?? null });
+    if (used && attached.length > 1) {
+      const names = attached.map((p) => attachedLabel(p, attached)).join(", ");
+      this.dispatch({
+        type: "logged",
+        kind: "note",
+        text: `${attached.length} programmers plugged in: ${names}. Using the ${attachedLabel(used, attached)}.`,
+      });
+    }
+    return used?.id ?? null;
+  }
+
+  /** Use another of the plugged-in programmers, and remember the choice. */
+  pickProgrammer = async (id: string): Promise<void> => {
+    const { status, attached, usb } = this.state.programmer;
+    if (this.state.running || status === "detecting") return;
+    if (id === usb || !attached.some((p) => p.id === id)) return;
+    this.programmerPick = id;
+    this.settings?.saveProgrammerPick(id);
+    await this.detect();
   };
 
   private async reportNoProgrammer(): Promise<void> {

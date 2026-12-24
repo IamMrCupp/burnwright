@@ -45,10 +45,10 @@ use std::path::PathBuf;
 
 use engine::diagnose::Diagnosis;
 use engine::{
-    AlgorithmFile, AlgorithmSearch, Bench, ChipCatalog, ChipCheck, ChipInfo, ChipList, ChipSearch,
-    DeviceInfo, DeviceState, Engine, EngineError, EngineResult, ImageFormat, MemoryKind,
-    MiniproBackend, MiniproBuild, MiniproEngine, MiniproRoutes, MiniproSource, OpContext,
-    Overrides, Probe, Programmer, ProgressEvent, Session, SpiDetect, SpiPins,
+    AlgorithmFile, AlgorithmSearch, AttachedProgrammer, Bench, ChipCatalog, ChipCheck, ChipInfo,
+    ChipList, ChipSearch, DeviceInfo, DeviceState, Engine, EngineError, EngineResult, ImageFormat,
+    MemoryKind, MiniproBackend, MiniproBuild, MiniproEngine, MiniproRoutes, MiniproSource,
+    OpContext, Overrides, Probe, Programmer, ProgressEvent, Session, SpiDetect, SpiPins,
 };
 use serde::Serialize;
 use tauri::State;
@@ -202,7 +202,13 @@ where
     Ok(result?)
 }
 
+/// The minipro binaries, tied to the programmer in use.
 fn locate_routes(ops: &DeviceOps) -> CommandResult<MiniproRoutes> {
+    Ok(locate_untied(ops)?.on_usb(ops.usb().as_deref()))
+}
+
+/// The minipro binaries, free to open any programmer.
+fn locate_untied(ops: &DeviceOps) -> CommandResult<MiniproRoutes> {
     ops.locator()
         .locate_routes()
         .map_err(|e| EngineError::MiniproNotFound(e.to_string()).into())
@@ -218,18 +224,42 @@ pub(crate) fn channel_sink(
     }
 }
 
+/// The programmers on USB (see [`engine::route::attached`]). Empty when
+/// minipro isn't the bundled one, which can't be told which to open.
+#[tauri::command]
+pub async fn list_programmers(
+    ops: State<'_, DeviceOps>,
+    op_id: String,
+) -> CommandResult<Vec<AttachedProgrammer>> {
+    let routes = locate_untied(&ops)?;
+    run_blocking(
+        &ops,
+        op_id,
+        &Probe::Xgecu { model: None },
+        Overrides::default(),
+        |_| {},
+        move |ctx| engine::route::attached(&routes, ctx),
+    )
+    .await
+}
+
 /// Detect the connected programmer (minipro `-k`, then `-V`). When the
 /// stable minipro finds none, the T76 build gets a look too. The model it
 /// finds is remembered, and picks the minipro build for every later
 /// operation (see `engine::route`).
+///
+/// `usb` is the `id` of one from [`list_programmers`]. That one is asked and
+/// no other, and every later operation is tied to it, whether or not it
+/// answered. `None` leaves the choice to minipro.
 #[tauri::command]
 pub async fn detect(
     ops: State<'_, DeviceOps>,
+    usb: Option<String>,
     op_id: String,
     on_progress: Channel<ProgressEvent>,
 ) -> CommandResult<DeviceInfo> {
-    let routes = locate_routes(&ops)?;
-    let (info, _build) = run_blocking(
+    let routes = locate_untied(&ops)?.on_usb(usb.as_deref());
+    let detected = run_blocking(
         &ops,
         op_id,
         &Probe::Xgecu { model: None },
@@ -237,7 +267,12 @@ pub async fn detect(
         channel_sink(on_progress),
         move |ctx| engine::route::detect(&routes, ctx),
     )
-    .await?;
+    .await;
+    // Busy means it never ran, and another operation is on the old one.
+    if !matches!(&detected, Err(err) if err.kind == "busy") {
+        ops.set_usb(usb);
+    }
+    let (info, _build) = detected?;
     ops.set_programmer(&info.programmer);
     Ok(info)
 }

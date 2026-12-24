@@ -28,6 +28,9 @@ export interface SettingsStore {
   loadAlgorithmPath(): string | null;
   /** Remember it; `null` forgets it. */
   saveAlgorithmPath(path: string | null): void;
+  /** Which programmer the user picked when more than one was plugged in, by its USB id. */
+  loadProgrammerPick(): string | null;
+  saveProgrammerPick(id: string): void;
   /** The chip last selected on `programmer`, if any. */
   loadLastChip(programmer: Programmer): ChipRef | null;
   /** Remember it; `null` forgets it. */
@@ -39,6 +42,7 @@ export interface SettingsStore {
 }
 
 const ALGORITHM_KEY = "burnwright.algorithmPath";
+const PICK_KEY = "burnwright.programmerPick";
 const CHIPS_KEY = "burnwright.lastChips";
 const BUFFER_KEY = "burnwright.lastBuffer";
 
@@ -121,6 +125,13 @@ export function settingsStore(
       } catch {
         // Not worth interrupting anyone for.
       }
+    },
+    loadProgrammerPick() {
+      const id = readJson(PICK_KEY);
+      return typeof id === "string" && id !== "" ? id : null;
+    },
+    saveProgrammerPick(id) {
+      write(PICK_KEY, id);
     },
     loadLastChip(programmer) {
       return chips()[programmer] ?? null;

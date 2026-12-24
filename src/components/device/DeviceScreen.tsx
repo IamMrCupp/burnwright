@@ -7,6 +7,7 @@ import {
   autoAvailability,
   bufferSizeCheck,
   needsAlgorithmFile,
+  programmerAmongSeveral,
   operationAvailability,
   selectedInfo,
   unsavedBuffer,
@@ -127,6 +128,7 @@ export function DeviceScreen({
         size,
         bufferLength: state.buffer?.bytes.length ?? null,
         availability: info ? availabilityWarning(info, programmer) : null,
+        programmer: programmerAmongSeveral(state),
       })
     : null;
 
@@ -139,6 +141,7 @@ export function DeviceScreen({
         busy={busy}
         onDetect={controller.detect}
         onChoose={controller.chooseProgrammer}
+        onPick={controller.pickProgrammer}
         algorithms={needsAlgorithmFile(state) ? state.algorithms : undefined}
         algorithmsRestoreError={state.algorithmsRestoreError}
         fileBusy={state.fileBusy !== null}

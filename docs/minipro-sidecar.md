@@ -2,7 +2,8 @@
 
 Every installer carries its own minipro, so burnwright can talk to a programmer
 on a machine that's never seen Homebrew, a `-dev` package or MSYS2. It's built
-from the `vendor/minipro` submodule, never patched, and shipped as a Tauri
+from the `vendor/minipro` submodule, never patched, linked with
+[one small file of ours](#picking-a-programmer), and shipped as a Tauri
 sidecar (`bundle.externalBin`) with minipro's chip databases as resources.
 
 ## Two builds: stable and T76
@@ -45,6 +46,38 @@ When an upstream release fixes the AVR and T48 regressions and keeps T76
 support, move `vendor/minipro` to it and drop `vendor/minipro-t76`, the
 `t76` variant in `scripts/minipro/`, its `tauri.conf.json` entries and
 `crates/engine/src/route.rs`.
+
+## Picking a programmer
+
+minipro opens the first USB ID it recognises — TL866A/CS, then the
+TL866II+/T48/T56 family, then the T76 — and has no option to say which. With a
+T48 and a T76 plugged in, the T76 can't be reached.
+
+So both sidecars are linked with `scripts/minipro/usb-select.c`. It stands in
+for the one libusb call minipro opens a programmer with
+(`libusb_open_device_with_vid_pid`). `usb-select.h`, force-included by the
+build, redirects the call; the vendored source stays as upstream wrote it. Two
+environment variables drive it:
+
+| Variable | What it does |
+|---|---|
+| `BURNWRIGHT_USB_LIST=1` | Prints the programmers on USB, one `vid:pid@port` a line, and exits. Opens nothing. |
+| `BURNWRIGHT_USB_DEVICE=a466:1a86@2-3` | Opens that programmer and no other. |
+
+Neither set, it's plain minipro.
+
+The port is there because the T48, T56 and TL866II+ share a USB ID. When two or
+more are plugged in, burnwright asks each for its model (`-k`) and the
+Programmer panel offers the choice. It remembers what you picked.
+
+**A picked programmer that's gone is "no programmer".** It never falls through to
+the other one: an erase must not land on a chip you didn't choose. Detect again
+picks from whatever is plugged in now. Moving a programmer to another USB port
+counts as gone too.
+
+A minipro you set yourself, or one from `PATH`, doesn't have this, so the choice
+isn't offered and it opens what it finds. The better home for this is an option
+in minipro itself; when it has one, drop both files.
 
 ## The T76's algorithm file
 

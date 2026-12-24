@@ -19,11 +19,12 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use engine::route::{USB_DEVICE_ENV, USB_LIST_ENV};
 use engine::{
     Bench, ChipCatalog, ChipCheck, ChipId, ChipKind, ChipSocket, DeviceInfo, DeviceState, Engine,
     EngineError, FirmwareStatus, MemoryKind, MiniproBackend, MiniproBinary, MiniproBuild,
-    MiniproEngine, MiniproRoutes, OpContext, Operation, Overrides, PinCheck, Probe, Programmer,
-    ProgressEvent, SpiPins, Stage, WaiveReason,
+    MiniproEngine, MiniproLocator, MiniproRoutes, OpContext, Operation, Overrides, PinCheck, Probe,
+    Programmer, ProgressEvent, SpiPins, Stage, WaiveReason,
 };
 
 mod common;
@@ -36,6 +37,11 @@ const STDOUT: &str = "BURNWRIGHT_FAKE_STDOUT";
 const HANG: &str = "BURNWRIGHT_FAKE_HANG";
 const ARGS_LOG: &str = "BURNWRIGHT_FAKE_ARGS_LOG";
 const STDIN_LOG: &str = "BURNWRIGHT_FAKE_STDIN_LOG";
+/// The programmers on the fake's USB bus, as `id=model` pairs split by `;`.
+/// The fake then answers the way a bundled sidecar does.
+const USB: &str = "BURNWRIGHT_FAKE_USB";
+/// The models this fake's build can open.
+const OPENS: &str = "BURNWRIGHT_FAKE_OPENS";
 
 const PART: &str = "W25Q32BV@SOIC8";
 
@@ -72,6 +78,22 @@ fn main() {
         (
             "routed_detect_without_a_programmer",
             routed_detect_without_a_programmer,
+        ),
+        (
+            "every_attached_programmer_is_listed_by_model",
+            every_attached_programmer_is_listed_by_model,
+        ),
+        (
+            "a_picked_programmer_is_the_only_one_used",
+            a_picked_programmer_is_the_only_one_used,
+        ),
+        (
+            "one_attached_programmer_is_not_asked_its_model",
+            one_attached_programmer_is_not_asked_its_model,
+        ),
+        (
+            "a_minipro_that_is_not_ours_offers_no_choice",
+            a_minipro_that_is_not_ours_offers_no_choice,
         ),
         ("check_chip_reports_a_match", check_chip_reports_a_match),
         (
@@ -288,6 +310,32 @@ fn fake_minipro() -> ! {
         fs::write(path, input).unwrap();
     }
     let mut err = io::stderr();
+    if let Ok(bus) = std::env::var(USB) {
+        let bus: Vec<_> = bus.split(';').filter_map(|d| d.split_once('=')).collect();
+        if std::env::var(USB_LIST_ENV).as_deref() == Ok("1") {
+            println!("burnwright-usb 1");
+            for (id, _) in &bus {
+                println!("{id}");
+            }
+            std::process::exit(0);
+        }
+        let want = std::env::var(USB_DEVICE_ENV).ok();
+        let opens = std::env::var(OPENS).unwrap_or_default();
+        let opened = bus.iter().find(|(id, model)| {
+            want.as_deref().is_none_or(|w| w == *id) && opens.split(',').any(|m| m == *model)
+        });
+        let model = opened.map(|(_, model)| *model);
+        match (model, args.iter().any(|a| a == "-k")) {
+            (Some(model), true) => eprintln!("{}: {model}", model.to_lowercase()),
+            (Some(model), false) => eprintln!("Found {model} 01.1.32 (0x120)"),
+            (None, true) => eprintln!("[No programmer found]"),
+            (None, false) => {
+                eprintln!("No programmer found.");
+                std::process::exit(1);
+            }
+        }
+        std::process::exit(0);
+    }
     if let Some(name) = pick(FIXTURE, &args) {
         let path = format!("{}/fixtures/minipro/{name}", env!("CARGO_MANIFEST_DIR"));
         let data = fs::read(&path).unwrap_or_else(|e| panic!("fixture {path}: {e}"));
@@ -515,6 +563,90 @@ fn routed_detect_without_a_programmer() {
     assert_eq!(err, EngineError::NoProgrammer);
     assert_eq!(stable.calls(), vec![args(&["-k"])]);
     assert_eq!(t76.calls(), vec![args(&["-k"])]);
+}
+
+const T48_USB: &str = "a466:0a53@1-4.3";
+const T76_USB: &str = "a466:1a86@2-4.3";
+
+/// Both bundled builds, on a USB bus with `bus` on it.
+fn sidecars(name: &str, bus: &str) -> (Fake, Fake, MiniproRoutes) {
+    let fake = |build: &str, opens: &str| {
+        let mut fake = Fake::new(&format!("{name}-{build}"));
+        fake.binary = MiniproLocator::new()
+            .sidecar(Some(std::env::current_exe().unwrap()))
+            .locate()
+            .unwrap()
+            .with_env(FAKE, "1")
+            .with_env(ARGS_LOG, fake.dir.join("args.log"));
+        fake.set(USB, bus).set(OPENS, opens)
+    };
+    let stable = fake("stable", "T48");
+    let t76 = fake("t76", "T48,T76");
+    let routes = MiniproRoutes::split(stable.binary.clone(), t76.binary.clone());
+    (stable, t76, routes)
+}
+
+fn every_attached_programmer_is_listed_by_model() {
+    let (_stable, _t76, routes) = sidecars("usb-list", &format!("{T48_USB}=T48;{T76_USB}=T76"));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let seen = events.clone();
+    let ctx = OpContext::new().with_progress(move |e| seen.lock().unwrap().push(e));
+    let found = engine::route::attached(&routes, &ctx).unwrap();
+    let rows: Vec<_> = found
+        .iter()
+        .map(|p| (p.id.as_str(), p.model.as_deref()))
+        .collect();
+    assert_eq!(rows, [(T48_USB, Some("T48")), (T76_USB, Some("T76"))]);
+    assert!(events.lock().unwrap().is_empty(), "nothing in the log");
+}
+
+fn a_picked_programmer_is_the_only_one_used() {
+    let bus = format!("{T48_USB}=T48;{T76_USB}=T76");
+    let (_stable, _t76, routes) = sidecars("usb-pick", &bus);
+    let model = |usb: Option<&str>| {
+        engine::route::detect(&routes.clone().on_usb(usb), &ctx()).map(|(i, b)| (i.programmer, b))
+    };
+    // minipro's own order when nothing is picked.
+    assert_eq!(model(None), Ok(("T48".into(), MiniproBuild::Stable)));
+    assert_eq!(
+        model(Some(T48_USB)),
+        Ok(("T48".into(), MiniproBuild::Stable))
+    );
+    assert_eq!(model(Some(T76_USB)), Ok(("T76".into(), MiniproBuild::T76)));
+    // Picked, then unplugged: no programmer, not the other one.
+    assert_eq!(model(Some("a466:1a86@2-9")), Err(EngineError::NoProgrammer));
+
+    // A chip operation is tied to it as well.
+    let backend = |usb| MiniproBackend::new(routes.clone().on_usb(Some(usb)));
+    let t76 = Probe::Xgecu {
+        model: Some("T76".into()),
+    };
+    let on = |usb| {
+        backend(usb)
+            .engine(&t76)
+            .unwrap()
+            .check_chip(PART, false, &ctx())
+            .map(|c| c.device.programmer)
+    };
+    assert_eq!(on(T76_USB), Ok("T76".to_string()));
+    assert_eq!(on("a466:1a86@2-9"), Err(EngineError::NoProgrammer));
+}
+
+fn one_attached_programmer_is_not_asked_its_model() {
+    let (stable, t76, routes) = sidecars("usb-one", &format!("{T48_USB}=T48"));
+    let found = engine::route::attached(&routes, &ctx()).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].model, None);
+    assert_eq!(stable.calls().len(), 1, "the list and nothing else");
+    assert_eq!(t76.calls(), Vec::<Vec<String>>::new());
+}
+
+fn a_minipro_that_is_not_ours_offers_no_choice() {
+    let mine = Fake::new("usb-mine").fixture("-k=k_t48.stderr;-V=version_t48.stderr");
+    let routes = MiniproRoutes::single(mine.binary.clone());
+    assert_eq!(engine::route::attached(&routes, &ctx()).unwrap(), []);
+    assert_eq!(mine.calls(), Vec::<Vec<String>>::new(), "it never ran");
+    assert_eq!(routes.clone().on_usb(Some(T76_USB)), routes);
 }
 
 fn check_chip_reports_a_match() {
