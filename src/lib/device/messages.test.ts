@@ -72,6 +72,20 @@ describe("a chip ID that is all ones or all zeros", () => {
     expect(outcome.retry?.label).toBe("Read anyway, ignoring the chip ID");
   });
 
+  it("says where the chip goes when it's a T76 that got no answer", () => {
+    // What a T76 reads off a W25Q128JV sitting where a T48 would want it.
+    const where =
+      "On a T76, a chip or adapter shorter than the socket goes at the USB end, with pin 1 facing the lever.";
+    const blank = mismatch("0x0000");
+    const check = checkOutcome("W25Q32BV", { ...blank, device: { ...device, programmer: "T76" } });
+    expect(check.title).toBe("No chip answered");
+    expect(check.details[0]).toContain(where);
+    expect(checkOutcome("W25Q32BV", blank).details[0]).not.toContain("T76");
+
+    const read = failureOutcome("read", "W25Q32BV", idError("0x0000"), NO_OVERRIDES, "T76");
+    expect(read.details[1]).toContain(`${where} Nothing was read.`);
+  });
+
   it("leaves a stopped operation on a real mismatch as it was", () => {
     const outcome = failureOutcome(
       "write",

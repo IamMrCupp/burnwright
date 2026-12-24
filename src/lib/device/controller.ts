@@ -526,7 +526,7 @@ export class DeviceController {
     try {
       const found = await this.engine.detectSpi(pins, { onProgress: this.onProgress });
       this.dispatch({ type: "auto_done", pins, id: found.id, chips: found.chips });
-      this.dispatch({ type: "logged", kind: "note", text: autoSummary(found.id, found.chips.length) });
+      this.dispatch({ type: "logged", kind: "note", text: autoSummary(found.id, found.chips.length, activeProgrammer(this.state)) });
     } catch (err) {
       const message = plainMessage(err);
       this.dispatch({ type: "auto_failed", pins, message });
@@ -1016,7 +1016,8 @@ export class DeviceController {
           outcome = writeOutcome(chip, image.length, overrides);
           break;
         case "check": {
-          // Only the TL866II+ can test pin contact.
+          // Only the TL866II+ can test pin contact. The T76's minipro has the
+          // test too, but it ignores the answer and fails every pin.
           const pins = activeProgrammer(this.state) === "tl866ii";
           const check = await this.engine.checkChip(chip, pins, {
             onProgress: this.onProgress,
