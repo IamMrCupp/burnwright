@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import type { ChipInfo, Programmer, SpiPins } from "../../lib/engine";
+import type { ChipInfo, Programmer, SpiPins, SpiSpeed } from "../../lib/engine";
 import {
   availabilityWarning,
   memoryDescription,
@@ -18,7 +18,9 @@ import {
 import { formatByteCount, formatCount, joinList } from "../../lib/device/format";
 import {
   autoSummary,
+  DEFAULT_SPI_SPEED,
   lookupKey,
+  SPI_SPEEDS,
   type ChipLookup,
   type ChipRef,
   type ChipState,
@@ -40,6 +42,9 @@ export interface ChipPickerProps {
   onClear: () => void;
   onAuto: (pins: SpiPins) => void;
   onCloseAuto: () => void;
+  /** The SPI speed, or `null` when the chip or programmer has none to choose. */
+  spiSpeed: SpiSpeed | null;
+  onSpiSpeed: (speed: SpiSpeed) => void;
   /** The handle the panel is moved by, drawn at the start of its header. */
   grip?: ReactNode;
 }
@@ -70,11 +75,14 @@ export const ChipPicker = memo(function ChipPicker({
   onClear,
   onAuto,
   onCloseAuto,
+  spiSpeed,
+  onSpiSpeed,
   grip,
 }: ChipPickerProps) {
   const inputId = useId();
   const listId = useId();
   const statusId = useId();
+  const speedId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const [pins, setPins] = useState<SpiPins>(8);
   const { query, search, selected, lookups, auto } = chip;
@@ -257,6 +265,28 @@ export const ChipPicker = memo(function ChipPicker({
           )}
           {selectedLookup?.status === "ready" && (
             <ChipDetails info={selectedLookup.info} programmer={programmer} />
+          )}
+          {spiSpeed !== null && (
+            <div className="chip-speed">
+              <label htmlFor={speedId}>SPI speed</label>
+              <select
+                id={speedId}
+                value={spiSpeed}
+                disabled={busy}
+                aria-describedby={`${speedId}-hint`}
+                onChange={(event) => onSpiSpeed(event.target.value as SpiSpeed)}
+              >
+                {SPI_SPEEDS.map((speed) => (
+                  <option key={speed} value={speed}>
+                    {speed} MHz{speed === DEFAULT_SPI_SPEED ? " (default)" : ""}
+                  </option>
+                ))}
+              </select>
+              <p id={`${speedId}-hint`} className="hint">
+                Higher is quicker. Go lower if a read or verify comes back wrong, or the chip is
+                on a clip or long wires.
+              </p>
+            </div>
           )}
         </div>
       ) : (

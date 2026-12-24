@@ -60,6 +60,7 @@ pub struct MiniproBinary {
     args: Vec<OsString>,
     envs: Vec<(OsString, OsString)>,
     algorithms: Option<PathBuf>,
+    speed_option: bool,
 }
 
 impl MiniproBinary {
@@ -75,6 +76,7 @@ impl MiniproBinary {
             args: Vec::new(),
             envs: Vec::new(),
             algorithms: None,
+            speed_option: false,
         }
     }
 
@@ -102,6 +104,19 @@ impl MiniproBinary {
     /// The file passed as `--algorithms`, if one is set.
     pub fn algorithms(&self) -> Option<&Path> {
         self.algorithms.as_deref()
+    }
+
+    /// This minipro takes `-o speed=<MHz>` for an SPI flash. 0.7.4, the
+    /// bundled stable build, does; later versions call it `spi_clock` and
+    /// refuse `speed`, so nothing else is assumed to.
+    pub fn with_speed_option(mut self) -> Self {
+        self.speed_option = true;
+        self
+    }
+
+    /// Whether `-o speed=` can be passed to it.
+    pub fn takes_speed_option(&self) -> bool {
+        self.speed_option
     }
 
     /// The program path.
@@ -258,7 +273,7 @@ impl MiniproLocator {
             return self.resolve_override(path, MiniproSource::Env);
         }
         if let Some(path) = &self.sidecar {
-            return bundled(path, self.sidecar_db.as_deref());
+            return bundled(path, self.sidecar_db.as_deref()).map(MiniproBinary::with_speed_option);
         }
         self.search(OsStr::new("minipro"))
             .map(|p| MiniproBinary::found(p, MiniproSource::Path))
@@ -638,6 +653,25 @@ mod tests {
             .unwrap();
         assert_eq!(routes.t76(), None);
         assert_eq!(routes.binary(crate::MiniproBuild::T76).program(), mine);
+    }
+
+    #[test]
+    fn only_the_stable_sidecar_takes_the_speed_option() {
+        let s = Scratch::new("speed-option");
+        let locator = MiniproLocator::new()
+            .sidecar(Some(s.exe("app", "burnwright-minipro")))
+            .t76_sidecar(Some(s.exe("app", "burnwright-minipro-t76")));
+        let routes = locator.locate_routes().unwrap();
+        assert!(
+            routes
+                .binary(crate::MiniproBuild::Stable)
+                .takes_speed_option()
+        );
+        assert!(!routes.binary(crate::MiniproBuild::T76).takes_speed_option());
+
+        // Someone's own minipro may be any version.
+        let own = locator.configured(Some(s.exe("own", "minipro")));
+        assert!(!own.locate().unwrap().takes_speed_option());
     }
 
     #[test]

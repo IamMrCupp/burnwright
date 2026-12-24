@@ -1,8 +1,8 @@
 // Settings kept between runs in the webview's localStorage. The Rust side
 // holds them for the session only, so the controller hands them back at
 // startup.
-import { PROGRAMMERS, type Programmer } from "../engine";
-import type { ChipRef } from "./state";
+import { PROGRAMMERS, type Programmer, type SpiSpeed } from "../engine";
+import { SPI_SPEEDS, type ChipRef } from "./state";
 
 /**
  * What the buffer held when burnwright last had it. A file is kept as its
@@ -36,11 +36,15 @@ export interface SettingsStore {
   loadLastBuffer(): LastBuffer | null;
   /** Remember it; `null` forgets it. */
   saveLastBuffer(last: LastBuffer | null): void;
+  /** The SPI speed the user chose, if they ever did. */
+  loadSpiSpeed(): SpiSpeed | null;
+  saveSpiSpeed(speed: SpiSpeed): void;
 }
 
 const ALGORITHM_KEY = "burnwright.algorithmPath";
 const CHIPS_KEY = "burnwright.lastChips";
 const BUFFER_KEY = "burnwright.lastBuffer";
+const SPI_SPEED_KEY = "burnwright.spiSpeed";
 
 function isChipRef(value: unknown): value is ChipRef {
   if (typeof value !== "object" || value === null) return false;
@@ -137,6 +141,13 @@ export function settingsStore(
     },
     saveLastBuffer(last) {
       write(BUFFER_KEY, last);
+    },
+    loadSpiSpeed() {
+      const saved = readJson(SPI_SPEED_KEY);
+      return SPI_SPEEDS.find((speed) => speed === saved) ?? null;
+    },
+    saveSpiSpeed(speed) {
+      write(SPI_SPEED_KEY, speed);
     },
   };
 }

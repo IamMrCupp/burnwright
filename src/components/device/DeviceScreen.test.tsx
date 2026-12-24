@@ -16,7 +16,7 @@ import { layoutStore, LOG_HEIGHT_DEFAULT, LOG_LINE } from "../../lib/layout";
 import { DeviceScreen } from "./DeviceScreen";
 
 const CHIPS: FakeChip[] = [
-  { info: fakeChip("EEPROM16", 16, { socket: { kind: "dip", pins: 8 } }) },
+  { info: fakeChip("EEPROM16", 16, { protocol: 7, socket: { kind: "dip", pins: 8 } }) },
   { info: fakeChip("FLASH32@SOIC8", 32, { icsp: "ICP009.JPG" }), id: "0xEF4016" },
   { info: fakeChip("OTHER32@SOIC8", 32), id: "0xC22016" },
   { info: fakeChip("T56ONLY", 16, { available_on: ["t56"] }) },
@@ -198,6 +198,8 @@ describe("programmer bar", () => {
         saveLastChip: () => {},
         loadLastBuffer: () => null,
         saveLastBuffer: () => {},
+        loadSpiSpeed: () => null,
+        saveSpiSpeed: () => {},
       },
     });
     render(<DeviceScreen controller={controller} footer="burnwright test" />);
@@ -678,6 +680,17 @@ describe("safety", () => {
     expect(screen.getByRole("alertdialog")).toHaveTextContent(
       "burnwright hasn't checked the buffer against it",
     );
+  });
+
+  it("offers an SPI speed for an SPI flash, and reads at the one picked", async () => {
+    const { fake } = setup({ socket: { chip: "FLASH32@SOIC8", memory: ramp(32) } });
+    await pick("FLASH32@SOIC8");
+    const speed = screen.getByLabelText("SPI speed");
+    expect(speed).toHaveValue("7.5");
+    fireEvent.change(speed, { target: { value: "15" } });
+    click("Read");
+    expect(await outcome("Read FLASH32@SOIC8")).toBeInTheDocument();
+    expect(fake.calls[fake.calls.length - 1]).toMatchObject({ options: { spiSpeed: "15" } });
   });
 
   it("reports a chip ID mismatch as its own error, with minipro's override", async () => {

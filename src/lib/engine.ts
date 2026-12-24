@@ -91,6 +91,9 @@ export interface SpiDetect {
 /** The 25-series SPI flash layouts minipro can auto-detect. */
 export type SpiPins = 8 | 16;
 
+/** How fast a T48 clocks a 25-series SPI flash, in MHz (mirrors `engine::SpiSpeed`). */
+export type SpiSpeed = "3" | "7.5" | "15" | "30";
+
 /** What `checkChip` found (mirrors `engine::ChipCheck`). */
 export interface ChipCheck {
   device: DeviceInfo;
@@ -686,6 +689,12 @@ export interface OperationOptions {
    * left it, and the tail of a long one isn't written.
    */
   ignoreSize?: boolean;
+  /**
+   * How fast to clock an SPI flash on a T48 (minipro `-o speed=`). For read,
+   * write, verify, blankCheck and erase. Without it minipro 0.7.4 runs at
+   * 3 MHz.
+   */
+  spiSpeed?: SpiSpeed;
 }
 
 /** Whether interrupting `op` can leave the chip partly modified. */
@@ -764,7 +773,7 @@ async function deviceOp<T>(
 
 /**
  * A device command that works on the chip: `deviceOp`, plus the checks the
- * caller turned off (mirrors `engine::Overrides`).
+ * caller turned off (mirrors `engine::Overrides`) and the SPI speed.
  */
 function chipOp<T>(
   command: string,
@@ -775,7 +784,7 @@ function chipOp<T>(
     ignore_chip_id: options.ignoreChipId ?? false,
     ignore_size: options.ignoreSize ?? false,
   };
-  return deviceOp(command, { ...args, overrides }, options);
+  return deviceOp(command, { ...args, overrides, spiSpeed: options.spiSpeed ?? null }, options);
 }
 
 /**

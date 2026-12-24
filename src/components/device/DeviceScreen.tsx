@@ -9,6 +9,7 @@ import {
   needsAlgorithmFile,
   operationAvailability,
   selectedInfo,
+  spiSpeedFor,
   unsavedBuffer,
   visibleRecent,
   type Availability,
@@ -160,6 +161,8 @@ export function DeviceScreen({
         onClear={controller.clearChip}
         onAuto={controller.autoDetect}
         onCloseAuto={controller.closeAuto}
+        spiSpeed={spiSpeedFor(state)}
+        onSpiSpeed={controller.setSpiSpeed}
       />
     ),
   };
