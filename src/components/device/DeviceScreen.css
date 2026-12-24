@@ -348,6 +348,19 @@
   margin-top: 0.5rem;
 }
 
+.chip-speed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin-top: 0.5rem;
+}
+
+.chip-speed .hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .chip-auto {
   margin-top: 0.5rem;
   padding: 0.5rem;

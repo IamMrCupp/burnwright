@@ -70,6 +70,16 @@ describe("settingsStore", () => {
     expect(storage.stored.has("burnwright.lastChips")).toBe(false);
   });
 
+  it("remembers the SPI speed, and only one minipro has", () => {
+    const storage = memoryStorage();
+    const settings = settingsStore(storage);
+    expect(settings.loadSpiSpeed()).toBeNull();
+    settings.saveSpiSpeed("15");
+    expect(settingsStore(storage).loadSpiSpeed()).toBe("15");
+    storage.setItem("burnwright.spiSpeed", JSON.stringify("8"));
+    expect(settings.loadSpiSpeed()).toBeNull();
+  });
+
   it("ignores remembered chips that don't make sense", () => {
     const storage = memoryStorage();
     storage.setItem(

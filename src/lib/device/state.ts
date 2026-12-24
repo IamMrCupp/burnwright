@@ -14,6 +14,7 @@ import {
   type Programmer,
   type ProgressEvent,
   type SpiPins,
+  type SpiSpeed,
 } from "../engine";
 import { checkSize, chipListOf, type SizeCheck } from "./chip";
 
@@ -37,6 +38,15 @@ export interface Overrides {
 }
 
 export const NO_OVERRIDES: Overrides = { ignoreChipId: false, ignoreSize: false };
+
+/** The speeds a T48 can clock an SPI flash at, slowest first. */
+export const SPI_SPEEDS: readonly SpiSpeed[] = ["3", "7.5", "15", "30"];
+
+/** About what later minipro defaults to. 0.7.4, left alone, runs at 3 MHz. */
+export const DEFAULT_SPI_SPEED: SpiSpeed = "7.5";
+
+/** minipro's protocol ids for 25-series SPI flash. */
+const SPI_FLASH_PROTOCOLS: readonly number[] = [0x03, 0x0f];
 
 /** A chip by name, as the picker and the recent list hold it. */
 export interface ChipRef {
@@ -129,6 +139,8 @@ export interface ChipState {
   /** Every `chipInfo` answer so far, by `lookupKey`. */
   lookups: Record<string, ChipLookup>;
   recent: RecentChip[];
+  /** How fast to clock an SPI flash. Only counts when `spiSpeedFor` says so. */
+  spiSpeed: SpiSpeed;
 }
 
 /** Where the buffer's bytes came from. */
@@ -296,7 +308,10 @@ const IDLE_SEARCH: SearchState = {
   error: null,
 };
 
-export function initialState(recent: RecentChip[] = []): DeviceState {
+export function initialState(
+  recent: RecentChip[] = [],
+  spiSpeed: SpiSpeed = DEFAULT_SPI_SPEED,
+): DeviceState {
   return {
     programmer: {
       status: "unknown",
@@ -315,6 +330,7 @@ export function initialState(recent: RecentChip[] = []): DeviceState {
       auto: null,
       lookups: {},
       recent,
+      spiSpeed,
     },
     buffer: null,
     fileError: null,
@@ -344,6 +360,7 @@ export type Action =
   | { type: "lookup"; key: string; lookup: ChipLookup }
   | { type: "chip_selected"; chip: ChipRef; programmer: Programmer }
   | { type: "chip_cleared" }
+  | { type: "spi_speed_chosen"; speed: SpiSpeed }
   | { type: "auto_started"; pins: SpiPins }
   | { type: "auto_done"; pins: SpiPins; id: string | null; chips: ChipEntry[] }
   | { type: "auto_failed"; pins: SpiPins; message: string }
@@ -505,6 +522,8 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
         diff: null,
       };
     }
+    case "spi_speed_chosen":
+      return { ...state, chip: { ...state.chip, spiSpeed: action.speed } };
     case "auto_started":
       return { ...state, chip: { ...state.chip, auto: { status: "running", pins: action.pins } } };
     case "auto_done":
@@ -761,6 +780,16 @@ export function selectedLookup(state: DeviceState): ChipLookup | null {
 export function selectedInfo(state: DeviceState): ChipInfo | null {
   const lookup = selectedLookup(state);
   return lookup?.status === "ready" ? lookup.info : null;
+}
+
+/**
+ * The SPI speed operations run at, or `null` when there's none to choose:
+ * minipro only takes one for a 25-series SPI flash on a T48.
+ */
+export function spiSpeedFor(state: DeviceState): SpiSpeed | null {
+  const protocol = selectedInfo(state)?.protocol ?? null;
+  if (activeProgrammer(state) !== "t48" || protocol === null) return null;
+  return SPI_FLASH_PROTOCOLS.includes(protocol) ? state.chip.spiSpeed : null;
 }
 
 /** The recent chips that are in the active programmer's list. */
