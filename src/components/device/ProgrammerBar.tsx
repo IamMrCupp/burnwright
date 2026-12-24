@@ -5,7 +5,7 @@ import {
   type AlgorithmFile,
   type Programmer,
 } from "../../lib/engine";
-import type { ProgrammerState } from "../../lib/device/state";
+import { attachedLabel, type ProgrammerState } from "../../lib/device/state";
 import { DeviceNotices, ProgrammerDiagnosis } from "../detect";
 
 export interface ProgrammerBarProps {
@@ -14,6 +14,8 @@ export interface ProgrammerBarProps {
   busy: boolean;
   onDetect: () => void;
   onChoose: (programmer: Programmer) => void;
+  /** Use another of the plugged-in programmers, by its USB id. */
+  onPick: (id: string) => void;
   /**
    * Where the detected programmer's `algorithm.xml` stands. `undefined`
    * for a programmer that doesn't take one; `null` when the engine
@@ -77,6 +79,7 @@ export const ProgrammerBar = memo(function ProgrammerBar({
   busy,
   onDetect,
   onChoose,
+  onPick,
   algorithms,
   algorithmsRestoreError = null,
   fileBusy = false,
@@ -85,7 +88,8 @@ export const ProgrammerBar = memo(function ProgrammerBar({
   grip,
 }: ProgrammerBarProps) {
   const selectId = useId();
-  const { status, device } = programmer;
+  const pickId = useId();
+  const { status, device, attached } = programmer;
   const detecting = status === "detecting";
   const found = status === "found" && device !== null;
   // A detected model the chip commands don't know still needs a list.
@@ -108,6 +112,27 @@ export const ProgrammerBar = memo(function ProgrammerBar({
       >
         {statusText(programmer)}
       </p>
+
+      {attached.length > 1 && (
+        <div className="programmer-model">
+          <label htmlFor={pickId}>Use the</label>
+          <select
+            id={pickId}
+            value={programmer.usb ?? undefined}
+            disabled={busy || detecting}
+            onChange={(event) => onPick(event.target.value)}
+          >
+            {attached.map((p) => (
+              <option key={p.id} value={p.id}>
+                {attachedLabel(p, attached)}
+              </option>
+            ))}
+          </select>
+          <p className="hint">
+            {attached.length} programmers are plugged in. Everything goes to this one.
+          </p>
+        </div>
+      )}
 
       {!hasOwnList && !detecting && (
         <div className="programmer-model">

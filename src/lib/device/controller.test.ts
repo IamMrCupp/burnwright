@@ -13,10 +13,12 @@ import { recentStore } from "./recent";
 import { settingsStore, type SettingsStore } from "./settings";
 import {
   activeProgrammer,
+  attachedLabel,
   bufferSizeCheck,
   logText,
   lookupFor,
   operationAvailability,
+  programmerAmongSeveral,
   selectedInfo,
   selectedLookup,
   unsavedBuffer,
@@ -351,6 +353,89 @@ const T76: DeviceInfo = {
   firmware_expected: null,
   support_warning: "T76 support is experimental!",
 };
+describe("more than one programmer", () => {
+  const T48_USB = "a466:0a53@1-1";
+  const T76_USB = "a466:1a86@1-2";
+  const memory = () => {
+    const kept = new Map<string, string>();
+    return {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+      removeItem: (key: string) => void kept.delete(key),
+    };
+  };
+
+  it("uses the first until another is picked, and remembers the pick", async () => {
+    const storage = memory();
+    const first = setup({ alsoPlugged: [T76] }, settingsStore(storage));
+    await first.controller.detect();
+    expect(first.fake.usb).toBe(T48_USB);
+    expect(first.state().programmer.device?.programmer).toBe("T48");
+    expect(logText(first.state().log)).toContain(
+      "2 programmers plugged in: T48, T76. Using the T48.",
+    );
+    await first.controller.pickProgrammer(T76_USB);
+    expect(first.fake.usb).toBe(T76_USB);
+    expect(first.state().programmer.device?.programmer).toBe("T76");
+    expect(programmerAmongSeveral(first.state())).toBe("T76");
+
+    const next = setup({ alsoPlugged: [T76] }, settingsStore(storage));
+    await next.controller.detect();
+    expect(next.state().programmer.device?.programmer).toBe("T76");
+  });
+
+  it("goes back to the one that's there when the picked one is gone", async () => {
+    const { controller, fake, state } = setup({ alsoPlugged: [T76] });
+    await controller.detect();
+    await controller.pickProgrammer(T76_USB);
+    const both = fake.bus;
+    fake.bus = both.slice(0, 1);
+    await controller.detect();
+    expect(state().programmer.device?.programmer).toBe("T48");
+    expect(programmerAmongSeveral(state())).toBeNull();
+    // Plugged back in, it's the pick again.
+    fake.bus = both;
+    await controller.detect();
+    expect(state().programmer.device?.programmer).toBe("T76");
+  });
+
+  it("won't switch while an operation runs, or to one that isn't listed", async () => {
+    const { controller, fake, state, ready, idle } = setup({
+      alsoPlugged: [T76],
+      socket: socketWith("EEPROM16", ramp(16)),
+    });
+    await ready("EEPROM16");
+    await controller.pickProgrammer("a466:1a86@9-9");
+    expect(fake.usb).toBe(T48_USB);
+    fake.hold();
+    controller.run("blank_check");
+    await controller.pickProgrammer(T76_USB);
+    expect(fake.usb).toBe(T48_USB);
+    fake.release();
+    await idle();
+    expect(state().programmer.device?.programmer).toBe("T48");
+  });
+
+  it("leaves the choice to minipro when nothing can be listed", async () => {
+    const { controller, fake, state } = setup();
+    fake.listProgrammers = () => Promise.reject(new Error("not this minipro"));
+    await controller.detect();
+    expect(fake.usb).toBeNull();
+    expect(state().programmer.device?.programmer).toBe("T48");
+    expect(programmerAmongSeveral(state())).toBeNull();
+  });
+
+  it("tells two of the same model apart by port", () => {
+    const twin = (port: string) => ({ id: `x@${port}`, port, model: "T48", models: "" });
+    const all = [twin("1-1"), twin("1-2"), { ...twin("1-3"), model: null, models: "T76" }];
+    expect(all.map((p) => attachedLabel(p, all))).toEqual([
+      "T48 (USB port 1-1)",
+      "T48 (USB port 1-2)",
+      "T76",
+    ]);
+  });
+});
+
 const DEFAULT_ALGORITHMS = "/usr/local/share/minipro/algorithm.xml";
 const MY_ALGORITHMS = "/home/me/xgecu/algorithm.xml";
 

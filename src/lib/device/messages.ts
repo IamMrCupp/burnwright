@@ -373,6 +373,12 @@ export interface ConfirmContext {
   bufferLength: number | null;
   /** Why the programmer may not take the chip, if minipro says it doesn't. */
   availability: string | null;
+  /** The programmer in use, when another one is plugged in too. */
+  programmer?: string | null;
+}
+
+function whichProgrammer(programmer: string): string {
+  return `More than one programmer is plugged in. This is the chip in the ${programmer}.`;
 }
 
 function sizeParagraph(size: SizeCheck, verb: "write" | "verify"): string | null {
@@ -404,6 +410,7 @@ export function confirmCopy(confirm: Confirm, context: ConfirmContext): ConfirmC
           ? `This replaces what's on ${chip} with the buffer. minipro erases the chip first if it needs erasing. It can't be undone.`
           : `This replaces what's on ${chip} with the buffer (${formatByteCount(context.bufferLength)}). minipro erases the chip first if it needs erasing. It can't be undone.`,
       ];
+      if (context.programmer) paragraphs.push(whichProgrammer(context.programmer));
       if (mismatch) {
         const size = sizeParagraph(context.size, "write");
         if (size) paragraphs.push(size);
@@ -438,6 +445,7 @@ export function confirmCopy(confirm: Confirm, context: ConfirmContext): ConfirmC
     case "erase": {
       const { chip } = confirm;
       const paragraphs = [`Everything on ${chip} is erased. It can't be undone.`];
+      if (context.programmer) paragraphs.push(whichProgrammer(context.programmer));
       if (confirm.overrides.ignoreChipId) {
         paragraphs.push(
           "minipro is told to carry on even though the chip's ID doesn't match. If this isn't the chip you picked, the erase can damage it.",

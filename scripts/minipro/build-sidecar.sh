@@ -14,7 +14,8 @@
 # vendor/minipro-t76, and "all" (the default) builds both, one after the other.
 # See scripts/minipro/versions.sh for why there are two.
 #
-# minipro is built from the vendor/minipro submodule, unmodified: the source is
+# minipro is built from the vendor/minipro submodule, unmodified, and
+# linked with our usb-select.c, which picks the programmer. The source is
 # exported with `git archive` into target/minipro-sidecar/ and built there, so
 # the submodule's working tree is never touched. libusb is built from a pinned,
 # hash-checked upstream release (scripts/minipro/versions.sh) and linked
@@ -228,25 +229,34 @@ make_args=(
   GIT_DATE="$minipro_date"
 )
 libusb_static_libs="$(pkg-config --static --libs libusb-1.0)"
+# Our stand-in for the call that opens a programmer (usb-select.h). minipro's
+# files see it through a force-included header; the object goes in with the
+# libraries.
+log "build usb-select"
+# shellcheck disable=SC2086,SC2046 # $cc, $guard_cflags and pkg-config's output are word lists
+$cc -O2 -Wall -Werror $guard_cflags $(pkg-config --cflags libusb-1.0) \
+  -c "$(native_path "$here/usb-select.c")" -o "$(native_path "$work/usb-select.o")"
+usb_select="$(native_path "$work/usb-select.o")"
+CPPFLAGS="-include $(native_path "$here/usb-select.h")"
+export CPPFLAGS
 case "$os" in
   macos|linux)
     # The Makefile adds `pkg-config --libs libusb-1.0` (-L<prefix> -lusb-1.0,
     # which resolves to the static archive: the prefix has no shared lib).
     # EXTRA_LIBS lands after it and adds libusb's private deps.
-    make_args+=(CFLAGS="-O2 -Wall${guard_cflags:+ $guard_cflags}" EXTRA_LIBS="$libusb_static_libs")
+    make_args+=(CFLAGS="-O2 -Wall${guard_cflags:+ $guard_cflags}" EXTRA_LIBS="$usb_select $libusb_static_libs")
     ;;
   windows)
     # Same glue as .github/workflows/minipro-windows.yml (#38): force-include
     # compat.h via the environment (so the Makefile's CPPFLAGS += survives),
     # pick the libusb backend, link everything statically.
-    CPPFLAGS="-include $(native_path "$root/.github/minipro-windows/compat.h")"
-    export CPPFLAGS
+    CPPFLAGS="$CPPFLAGS -include $(native_path "$root/.github/minipro-windows/compat.h")"
     # Our zlib comes first on -I/-L, ahead of anything in the MSYS2 prefix.
     make_args+=(
       USB=src/usb_nix.o
       CFLAGS="-O2 -Wall -I$(native_path "$zprefix/include") $(pkg-config --cflags libusb-1.0)"
       LDFLAGS="-static -Wl,-Map=minipro.map"
-      LIBS="-L$(native_path "$zprefix/lib") $libusb_static_libs"
+      LIBS="$usb_select -L$(native_path "$zprefix/lib") $libusb_static_libs"
     )
     ;;
 esac
@@ -337,7 +347,8 @@ burnwright_commit="$(git -C "$root" rev-parse HEAD 2>/dev/null || echo unknown)"
 cat >"$out_res_dir/NOTICE.txt" <<EOF
 burnwright bundles the minipro command-line tool as "$SIDECAR_NAME".
 $variant_note
-minipro $minipro_version, built from unmodified upstream source.
+minipro $minipro_version, built from unmodified upstream source and linked with
+burnwright's usb-select.c, which lets burnwright choose the programmer it opens.
   Licence:  GNU General Public License v3.0 or later (LICENSE.minipro.txt)
   Upstream: $MINIPRO_UPSTREAM
   Tag:      ${minipro_tag:-none}
@@ -368,6 +379,10 @@ if [ -z "${cross_host:-}" ]; then
   log "smoke test"
   "$sidecar" --infoic "$(native_path "$out_res_dir/infoic.xml")" \
     --logicic "$(native_path "$out_res_dir/logicic.xml")" --version 2>&1 | sed 's/^/  /'
+  # The list comes from usb-select.c: without its first line the app can't
+  # offer a choice of programmer.
+  usb_list="$(BURNWRIGHT_USB_LIST=1 "$sidecar" | tr -d '\r')" || die "the sidecar can't list USB devices"
+  [ "$(head -1 <<<"$usb_list")" = "burnwright-usb 1" ] || die "the sidecar was built without usb-select.c"
 fi
 
 log "done: $sidecar"

@@ -54,6 +54,18 @@ export interface DeviceInfo {
   support_warning: string | null;
 }
 
+/** A programmer on USB, in use or not (mirrors `engine::AttachedProgrammer`). */
+export interface AttachedProgrammer {
+  /** Names it to `detect`. Its USB ID and port, e.g. "a466:1a86@2-3". */
+  id: string;
+  /** The port on its own ("2-3"), to tell two of the same model apart. */
+  port: string;
+  /** The model, when more than one is plugged in and it answered. */
+  model: string | null;
+  /** Every model with this USB ID, e.g. "TL866II+ / T48 / T56". */
+  models: string;
+}
+
 /** Pin-contact test result (mirrors `engine::PinCheck`). */
 export type PinCheck =
   | { status: "passed" }
@@ -860,9 +872,20 @@ export const engine = {
    */
   chipInfo: (programmer: Programmer, name: string): Promise<ChipInfo> =>
     invoke("chip_info", { programmer, name }),
-  /** Detect the connected programmer and its firmware. */
-  detect: (options?: OperationOptions): Promise<DeviceInfo> =>
-    deviceOp("detect", {}, options),
+  /**
+   * The programmers on USB. Empty when minipro isn't the bundled one: that
+   * one can't be told which to open, so there's no choice to offer.
+   */
+  listProgrammers: (): Promise<AttachedProgrammer[]> =>
+    invoke("list_programmers", { opId: newOpId() }),
+  /**
+   * Detect the connected programmer and its firmware. `usb` is the `id` of
+   * one from `listProgrammers`: only that one is asked, and every later
+   * operation goes to it or fails with `no_programmer`. `null` leaves the
+   * choice to minipro.
+   */
+  detect: (usb: string | null = null, options?: OperationOptions): Promise<DeviceInfo> =>
+    deviceOp("detect", { usb }, options),
   /** Check the chip in the socket against `part` by ID, optionally testing pin contact. */
   checkChip: (
     part: string,
