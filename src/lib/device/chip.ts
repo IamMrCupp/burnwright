@@ -75,6 +75,25 @@ export function socketDescription(info: ChipInfo): string | null {
 }
 
 /**
+ * How the T76 takes anything shorter than its 48-pin socket: the opposite
+ * way round to a T48, so a chip moved across reads as a blank ID. It's the
+ * outline moulded on the case, tried with an 8-pin chip.
+ */
+export const T76_PLACEMENT =
+  "On a T76, a chip or adapter shorter than the socket goes at the USB end, with pin 1 facing the lever.";
+
+/**
+ * Where in the socket the chip goes, for a programmer whose layout we know
+ * and a chip that goes straight in or through a plain adapter. Otherwise
+ * `null`.
+ */
+export function socketPlacement(info: ChipInfo, programmer: Programmer): string | null {
+  if (programmer !== "t76" || info.socket?.kind !== "dip") return null;
+  const rows = Math.ceil(info.socket.pins / 2);
+  return `The last ${rows} rows of the T76's socket, at the USB end, with pin 1 facing the lever. That's the opposite way round to a T48.`;
+}
+
+/**
  * Why the selected programmer may not take this chip, or `null` when it
  * does or minipro didn't say. minipro itself doesn't stop you.
  */
