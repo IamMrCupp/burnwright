@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.28.0](https://github.com/IamMrCupp/burnwright/compare/v0.27.0...v0.28.0) (2026-12-28)
+
+
+### Features
+
+* **device:** pick which programmer to use when more than one is plugged in ([#225](https://github.com/IamMrCupp/burnwright/issues/225)) ([1591919](https://github.com/IamMrCupp/burnwright/commit/1591919ecef3f8ea476e29661faf88b75b217122))
+
+
+### Bug Fixes
+
+* **device:** clock SPI flash at 7.5 MHz on the T48 instead of 3, and let the speed be picked ([#223](https://github.com/IamMrCupp/burnwright/issues/223)) ([9feda4a](https://github.com/IamMrCupp/burnwright/commit/9feda4ab7ad5f423309a0d2466fb07fcded2c496))
+* **device:** say where a chip goes in the T76's socket ([#227](https://github.com/IamMrCupp/burnwright/issues/227)) ([c6438b9](https://github.com/IamMrCupp/burnwright/commit/c6438b91dc1383f77b257f3023e385459eed1455))
+
 ## [0.27.0](https://github.com/IamMrCupp/burnwright/compare/v0.26.1...v0.27.0) (2026-12-21)
 
 
