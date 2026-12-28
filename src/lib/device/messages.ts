@@ -8,7 +8,7 @@ import {
   type ChipCheck,
   type EngineErrorKind,
 } from "../engine";
-import { isSizeMismatch, type SizeCheck } from "./chip";
+import { isSizeMismatch, T76_PLACEMENT, type SizeCheck } from "./chip";
 import { formatByteCount, joinList, sentence } from "./format";
 import {
   OP_LABELS,
@@ -52,6 +52,13 @@ export function isBlankId(id: string): boolean {
 /** What a blank ID most likely means, for the screen to say instead of "wrong chip". */
 const BLANK_ID_HINT =
   "That's what the socket reads with no chip in it, or with one that isn't making contact. Check that a chip is in, the right way round, with the lever down.";
+
+/** `BLANK_ID_HINT`, plus where the chip goes when `programmer` is a T76. */
+function blankIdHint(programmer: string | null): string {
+  return programmerFromModel(programmer ?? "") === "t76"
+    ? `${BLANK_ID_HINT} ${T76_PLACEMENT}`
+    : BLANK_ID_HINT;
+}
 
 /** A read that worked: `length` bytes are now the buffer. */
 export function readOutcome(chip: string, length: number, expected: number | null): Outcome {
@@ -165,7 +172,7 @@ export function checkOutcome(chip: string, check: ChipCheck): Outcome {
     if (isBlankId(id.found)) {
       if (pins?.status !== "bad_contact") title = "No chip answered";
       details.push(
-        `${chip} should answer with ID ${id.expected}. The socket answers ${id.found}. ${BLANK_ID_HINT}`,
+        `${chip} should answer with ID ${id.expected}. The socket answers ${id.found}. ${blankIdHint(check.device.programmer)}`,
       );
     } else {
       const guess = id.detected ? `, which minipro knows as ${id.detected}` : "";
@@ -301,7 +308,7 @@ export function failureOutcome(
       details: [
         ids,
         blank
-          ? `${BLANK_ID_HINT} ${NOT_DONE[op]}`
+          ? `${blankIdHint(programmer)} ${NOT_DONE[op]}`
           : `The chip in the socket doesn't answer as ${chip}: it may be a different part, or badly seated. ${NOT_DONE[op]}`,
         "minipro can carry on without the ID check. That's at your own risk: the wrong settings can damage a chip.",
       ],

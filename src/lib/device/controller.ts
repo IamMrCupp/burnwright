@@ -34,6 +34,7 @@ import {
   type Programmer,
   type ProgressEvent,
   type SpiPins,
+  type SpiSpeed,
 } from "../engine";
 import { isSizeMismatch } from "./chip";
 import { fingerprint } from "./fingerprint";
@@ -66,6 +67,7 @@ import {
   operationAvailability,
   reducer,
   selectedInfo,
+  spiSpeedFor,
   unsavedBuffer,
   type Action,
   type ChipRef,
@@ -173,7 +175,10 @@ export class DeviceController {
     this.recent = deps.recent;
     this.settings = deps.settings;
     this.closeWindow = deps.closeWindow ?? (() => {});
-    this.state = initialState(deps.recent?.load() ?? []);
+    this.state = initialState(
+      deps.recent?.load() ?? [],
+      deps.settings?.loadSpiSpeed() ?? undefined,
+    );
     this.programmerPick = deps.settings?.loadProgrammerPick() ?? null;
     this.restored = this.restoreAlgorithmFile();
     this.bufferRestored = this.restoreBuffer();
@@ -550,6 +555,13 @@ export class DeviceController {
     });
   }
 
+  /** Clock SPI flash at `speed` from the next operation on, and remember it. */
+  setSpiSpeed = (speed: SpiSpeed): void => {
+    if (this.state.running) return;
+    this.dispatch({ type: "spi_speed_chosen", speed });
+    this.settings?.saveSpiSpeed(speed);
+  };
+
   /**
    * Auto: read the ID of the 25-series SPI flash in the socket and list the
    * parts that answer with it, for the user to pick from. Touches nothing
@@ -563,7 +575,7 @@ export class DeviceController {
     try {
       const found = await this.engine.detectSpi(pins, { onProgress: this.onProgress });
       this.dispatch({ type: "auto_done", pins, id: found.id, chips: found.chips });
-      this.dispatch({ type: "logged", kind: "note", text: autoSummary(found.id, found.chips.length) });
+      this.dispatch({ type: "logged", kind: "note", text: autoSummary(found.id, found.chips.length, activeProgrammer(this.state)) });
     } catch (err) {
       const message = plainMessage(err);
       this.dispatch({ type: "auto_failed", pins, message });
@@ -1024,6 +1036,7 @@ export class DeviceController {
       signal: abort.signal,
       ignoreChipId: overrides.ignoreChipId,
       ignoreSize: overrides.ignoreSize,
+      spiSpeed: spiSpeedFor(this.state) ?? undefined,
     };
     let outcome: Outcome;
     let lostProgrammer = false;
@@ -1053,7 +1066,8 @@ export class DeviceController {
           outcome = writeOutcome(chip, image.length, overrides);
           break;
         case "check": {
-          // Only the TL866II+ can test pin contact.
+          // Only the TL866II+ can test pin contact. The T76's minipro has the
+          // test too, but it ignores the answer and fails every pin.
           const pins = activeProgrammer(this.state) === "tl866ii";
           const check = await this.engine.checkChip(chip, pins, {
             onProgress: this.onProgress,
@@ -1129,6 +1143,7 @@ export class DeviceController {
           onProgress: options.onProgress,
           signal: options.signal,
           ignoreChipId: options.ignoreChipId,
+          spiSpeed: options.spiSpeed,
         }),
       );
       this.dispatch({ type: "diff_opened", diff: { chip, read, after: op } });

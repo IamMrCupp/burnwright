@@ -21,12 +21,14 @@ import {
   programmerAmongSeveral,
   selectedInfo,
   selectedLookup,
+  spiSpeedFor,
   unsavedBuffer,
 } from "./state";
 
 // Small chips, so the tests move bytes, not megabytes.
 const CHIPS: FakeChip[] = [
-  { info: fakeChip("EEPROM16", 16) },
+  // A parallel EEPROM, so no SPI speed goes with it.
+  { info: fakeChip("EEPROM16", 16, { protocol: 7 }) },
   { info: fakeChip("FLASH32@SOIC8", 32), id: "0xEF4016" },
   { info: fakeChip("OTHER32@SOIC8", 32), id: "0xC22016" },
   { info: fakeChip("T56ONLY", 16, { available_on: ["t56"] }) },
@@ -473,6 +475,17 @@ describe("algorithm file", () => {
     await t48.controller.detect();
     expect(t48.commands()).toEqual(["detect"]);
     expect(t48.state().algorithms).toBeNull();
+  });
+
+  it("never asks a T76 for a pin check: its minipro fails every pin", async () => {
+    const { controller, state, ready, idle, fake } = setup(
+      t76({ algorithmFile: MY_ALGORITHMS }),
+    );
+    await ready("FLASH32@SOIC8");
+    controller.run("check");
+    await idle();
+    expect(last(fake.calls)).toMatchObject({ command: "checkChip", pinCheck: false });
+    expect(state().outcome?.title).toBe("Chip check passed");
   });
 
   it("says in plain words why a T76 operation failed without the file", async () => {
@@ -1280,7 +1293,7 @@ describe("operations", () => {
     const text = logText(state().log);
     expect(text).toContain("== Detect programmer ==\n$ minipro -k");
     expect(text).toContain(
-      "== Read FLASH32@SOIC8 ==\n$ minipro -p FLASH32@SOIC8 -c code -r -\nFound T48 01.1.32\nChip ID: 0xEF4016  OK\nReading Code...",
+      "== Read FLASH32@SOIC8 ==\n$ minipro -p FLASH32@SOIC8 -o speed=7.5 -c code -r -\nFound T48 01.1.32\nChip ID: 0xEF4016  OK\nReading Code...",
     );
     expect(text).toContain("Read FLASH32@SOIC8: 32 bytes from the chip are in the buffer.");
     controller.clearLog();
@@ -1467,6 +1480,42 @@ describe("size mismatches", () => {
 });
 
 describe("chip ID and pin contact", () => {
+  it("clocks an SPI flash on a T48 at 7.5 MHz until told otherwise, and remembers", async () => {
+    const storage = memoryStorage();
+    const { controller, state, ready, idle, fake } = setup(
+      { socket: socketWith("FLASH32@SOIC8", ramp(32)) },
+      settingsStore(storage),
+    );
+    await ready("FLASH32@SOIC8");
+    expect(spiSpeedFor(state())).toBe("7.5");
+    controller.run("read");
+    await idle();
+    expect(last(fake.calls)).toMatchObject({ command: "read", options: { spiSpeed: "7.5" } });
+
+    controller.setSpiSpeed("30");
+    controller.run("blank_check");
+    await idle();
+    expect(last(fake.calls)).toMatchObject({
+      command: "blankCheck",
+      options: { spiSpeed: "30" },
+    });
+    expect(settingsStore(storage).loadSpiSpeed()).toBe("30");
+    const next = setup({}, settingsStore(storage));
+    expect(next.state().chip.spiSpeed).toBe("30");
+  });
+
+  it("sends no SPI speed for a chip that isn't an SPI flash", async () => {
+    const { controller, state, ready, idle, fake } = setup({
+      socket: socketWith("EEPROM16", ramp(16)),
+    });
+    await ready("EEPROM16");
+    expect(spiSpeedFor(state())).toBeNull();
+    controller.run("read");
+    await idle();
+    expect(last(fake.calls)?.command).toBe("read");
+    expect(last(fake.calls)?.options).not.toHaveProperty("spiSpeed");
+  });
+
   it("reports a chip ID mismatch as its own error and can read past it", async () => {
     const { controller, state, ready, idle, fake } = setup({
       socket: socketWith("OTHER32@SOIC8", ramp(32)),

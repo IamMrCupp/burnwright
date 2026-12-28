@@ -7,18 +7,21 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import type { ChipInfo, Programmer, SpiPins } from "../../lib/engine";
+import type { ChipInfo, Programmer, SpiPins, SpiSpeed } from "../../lib/engine";
 import {
   availabilityWarning,
   memoryDescription,
   memorySummary,
   programmerLabel,
   socketDescription,
+  socketPlacement,
 } from "../../lib/device/chip";
 import { formatByteCount, formatCount, joinList } from "../../lib/device/format";
 import {
   autoSummary,
+  DEFAULT_SPI_SPEED,
   lookupKey,
+  SPI_SPEEDS,
   type ChipLookup,
   type ChipRef,
   type ChipState,
@@ -40,6 +43,9 @@ export interface ChipPickerProps {
   onClear: () => void;
   onAuto: (pins: SpiPins) => void;
   onCloseAuto: () => void;
+  /** The SPI speed, or `null` when the chip or programmer has none to choose. */
+  spiSpeed: SpiSpeed | null;
+  onSpiSpeed: (speed: SpiSpeed) => void;
   /** The handle the panel is moved by, drawn at the start of its header. */
   grip?: ReactNode;
 }
@@ -70,11 +76,14 @@ export const ChipPicker = memo(function ChipPicker({
   onClear,
   onAuto,
   onCloseAuto,
+  spiSpeed,
+  onSpiSpeed,
   grip,
 }: ChipPickerProps) {
   const inputId = useId();
   const listId = useId();
   const statusId = useId();
+  const speedId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const [pins, setPins] = useState<SpiPins>(8);
   const { query, search, selected, lookups, auto } = chip;
@@ -216,7 +225,15 @@ export const ChipPicker = memo(function ChipPicker({
         </select>
       </div>
       {!auto && <p className="hint">{AUTO_HINT}</p>}
-      {auto && <AutoResult auto={auto} busy={busy} onSelect={onSelect} onClose={onCloseAuto} />}
+      {auto && (
+        <AutoResult
+          auto={auto}
+          programmer={programmer}
+          busy={busy}
+          onSelect={onSelect}
+          onClose={onCloseAuto}
+        />
+      )}
 
       {query.trim() === "" && recent.length > 0 && (
         <div className="chip-recent">
@@ -258,6 +275,28 @@ export const ChipPicker = memo(function ChipPicker({
           {selectedLookup?.status === "ready" && (
             <ChipDetails info={selectedLookup.info} programmer={programmer} />
           )}
+          {spiSpeed !== null && (
+            <div className="chip-speed">
+              <label htmlFor={speedId}>SPI speed</label>
+              <select
+                id={speedId}
+                value={spiSpeed}
+                disabled={busy}
+                aria-describedby={`${speedId}-hint`}
+                onChange={(event) => onSpiSpeed(event.target.value as SpiSpeed)}
+              >
+                {SPI_SPEEDS.map((speed) => (
+                  <option key={speed} value={speed}>
+                    {speed} MHz{speed === DEFAULT_SPI_SPEED ? " (default)" : ""}
+                  </option>
+                ))}
+              </select>
+              <p id={`${speedId}-hint`} className="hint">
+                Higher is quicker. Go lower if a read or verify comes back wrong, or the chip is
+                on a clip or long wires.
+              </p>
+            </div>
+          )}
         </div>
       ) : (
         <p className="hint">No chip picked.</p>
@@ -269,11 +308,13 @@ export const ChipPicker = memo(function ChipPicker({
 /** What Auto found: the ID, and the parts to pick from. */
 function AutoResult({
   auto,
+  programmer,
   busy,
   onSelect,
   onClose,
 }: {
   auto: NonNullable<ChipState["auto"]>;
+  programmer: Programmer;
   busy: boolean;
   onSelect: (chip: ChipRef) => void;
   onClose: () => void;
@@ -299,7 +340,7 @@ function AutoResult({
         </p>
       ) : (
         <>
-          <p role="status">{autoSummary(auto.id, auto.chips.length)}</p>
+          <p role="status">{autoSummary(auto.id, auto.chips.length, programmer)}</p>
           {auto.chips.length > 0 && (
             <ul className="chip-auto-list">
               {auto.chips.map((entry) => (
@@ -325,6 +366,7 @@ function AutoResult({
 
 function ChipDetails({ info, programmer }: { info: ChipInfo; programmer: Programmer }) {
   const socket = socketDescription(info);
+  const placement = socketPlacement(info, programmer);
   const warning = availabilityWarning(info, programmer);
   const dataSizes = info.memory?.data_sizes ?? [];
   return (
@@ -346,6 +388,12 @@ function ChipDetails({ info, programmer }: { info: ChipInfo; programmer: Program
           <div>
             <dt>Fits</dt>
             <dd>{socket}</dd>
+          </div>
+        )}
+        {placement && (
+          <div>
+            <dt>Position</dt>
+            <dd>{placement}</dd>
           </div>
         )}
         {info.icsp && (

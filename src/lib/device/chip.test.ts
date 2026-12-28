@@ -10,6 +10,7 @@ import {
   memorySummary,
   sizeCheckText,
   socketDescription,
+  socketPlacement,
 } from "./chip";
 import {
   fileName,
@@ -107,6 +108,24 @@ describe("chip details", () => {
       "PLCC32",
     );
     expect(socketDescription({ ...flash, socket: null })).toBeNull();
+  });
+
+  it("says where a chip goes in a T76's socket, and only where it's known", () => {
+    expect(socketPlacement(flash, "t76")).toBe(
+      "The last 4 rows of the T76's socket, at the USB end, with pin 1 facing the lever. That's the opposite way round to a T48.",
+    );
+    expect(
+      socketPlacement({ ...flash, socket: { kind: "dip", pins: 28 } }, "t76"),
+    ).toMatch(/^The last 14 rows/);
+    for (const other of ["t48", "t56", "tl866ii", "tl866a"] as const) {
+      expect(socketPlacement(flash, other), other).toBeNull();
+    }
+    // XGecu's own adapters fit one way, and an in-circuit part isn't in the socket.
+    expect(
+      socketPlacement({ ...flash, socket: { kind: "adapter", image: "Adapter008.JPG" } }, "t76"),
+    ).toBeNull();
+    expect(socketPlacement({ ...flash, socket: { kind: "icsp_only" } }, "t76")).toBeNull();
+    expect(socketPlacement({ ...flash, socket: null }, "t76")).toBeNull();
   });
 
   it("warns when the programmer isn't one minipro lists for the chip", () => {

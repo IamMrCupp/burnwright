@@ -15,7 +15,8 @@
 //! The commands that work on the chip (read, write, verify, blank check,
 //! erase) also take `overrides`: the checks of minipro's the user chose to
 //! turn off for that run, after seeing `chip_id_mismatch` or
-//! `size_mismatch`.
+//! `size_mismatch`. They take `spi_speed` too: how fast to clock an SPI
+//! flash, or nothing to leave it to minipro.
 //!
 //! Only one device operation runs at a time on a probe; a second one fails
 //! with `busy`. Every command here works on the XGecu programmer, so today
@@ -48,7 +49,7 @@ use engine::{
     AlgorithmFile, AlgorithmSearch, AttachedProgrammer, Bench, ChipCatalog, ChipCheck, ChipInfo,
     ChipList, ChipSearch, DeviceInfo, DeviceState, Engine, EngineError, EngineResult, ImageFormat,
     MemoryKind, MiniproBackend, MiniproBuild, MiniproEngine, MiniproRoutes, MiniproSource,
-    OpContext, Overrides, Probe, Programmer, ProgressEvent, Session, SpiDetect, SpiPins,
+    OpContext, Overrides, Probe, Programmer, ProgressEvent, Session, SpiDetect, SpiPins, SpiSpeed,
 };
 use serde::Serialize;
 use tauri::State;
@@ -121,7 +122,7 @@ pub(crate) fn minipro_backend(ops: &DeviceOps) -> CommandResult<MiniproBackend> 
 /// Run one operation on the chip in the programmer's socket, through
 /// [`Bench`]: find minipro, claim the programmer, open a session for `part`,
 /// then run `op` on a blocking thread with progress going to `sink` and the
-/// checks in `overrides` off.
+/// checks in `overrides` off, clocking an SPI flash at `spi_speed`.
 ///
 /// The session is opened without a chip ID check of its own, because minipro
 /// makes one at the start of every operation (see
@@ -132,6 +133,7 @@ async fn run_on_chip<T, S, F>(
     part: String,
     op_id: String,
     overrides: Overrides,
+    spi_speed: Option<SpiSpeed>,
     sink: S,
     op: F,
 ) -> CommandResult<T>
@@ -146,7 +148,8 @@ where
     let claimed = probe.clone();
     run_blocking(ops, op_id, &claimed, overrides, sink, move |ctx| {
         let session = backend.socket_session(&probe, &part)?;
-        op(&bench, &backend, &session, ctx)
+        let ctx = ctx.clone().with_spi_speed(spi_speed);
+        op(&bench, &backend, &session, &ctx)
     })
     .await
 }
@@ -328,6 +331,7 @@ pub async fn read(
     part: String,
     kind: MemoryKind,
     overrides: Option<Overrides>,
+    spi_speed: Option<SpiSpeed>,
     op_id: String,
     on_progress: Channel<ProgressEvent>,
 ) -> CommandResult<Vec<u8>> {
@@ -336,6 +340,7 @@ pub async fn read(
         part,
         op_id,
         overrides.unwrap_or_default(),
+        spi_speed,
         channel_sink(on_progress),
         move |bench, backend, session, ctx| bench.read(backend, session, kind, ctx),
     )
@@ -350,12 +355,14 @@ pub async fn read(
 /// the chip. The bench refuses the same shortcut for an EC or a chip on a
 /// live board, so nothing reached another way gets written like this.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // each one is a named argument of the command
 pub async fn write(
     ops: State<'_, DeviceOps>,
     part: String,
     kind: MemoryKind,
     data: Vec<u8>,
     overrides: Option<Overrides>,
+    spi_speed: Option<SpiSpeed>,
     op_id: String,
     on_progress: Channel<ProgressEvent>,
 ) -> CommandResult<()> {
@@ -364,6 +371,7 @@ pub async fn write(
         part,
         op_id,
         overrides.unwrap_or_default(),
+        spi_speed,
         channel_sink(on_progress),
         move |bench, backend, session, ctx| {
             let receipt = bench.waive_with_confirmation(backend, session)?;
@@ -375,12 +383,14 @@ pub async fn write(
 
 /// Verify `kind` memory of `part` against `data` (`-m -`).
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // each one is a named argument of the command
 pub async fn verify(
     ops: State<'_, DeviceOps>,
     part: String,
     kind: MemoryKind,
     data: Vec<u8>,
     overrides: Option<Overrides>,
+    spi_speed: Option<SpiSpeed>,
     op_id: String,
     on_progress: Channel<ProgressEvent>,
 ) -> CommandResult<()> {
@@ -389,6 +399,7 @@ pub async fn verify(
         part,
         op_id,
         overrides.unwrap_or_default(),
+        spi_speed,
         channel_sink(on_progress),
         move |bench, backend, session, ctx| bench.verify(backend, session, kind, &data, ctx),
     )
@@ -401,6 +412,7 @@ pub async fn blank_check(
     ops: State<'_, DeviceOps>,
     part: String,
     overrides: Option<Overrides>,
+    spi_speed: Option<SpiSpeed>,
     op_id: String,
     on_progress: Channel<ProgressEvent>,
 ) -> CommandResult<bool> {
@@ -409,6 +421,7 @@ pub async fn blank_check(
         part,
         op_id,
         overrides.unwrap_or_default(),
+        spi_speed,
         channel_sink(on_progress),
         move |bench, backend, session, ctx| bench.blank_check(backend, session, ctx),
     )
@@ -422,6 +435,7 @@ pub async fn erase(
     ops: State<'_, DeviceOps>,
     part: String,
     overrides: Option<Overrides>,
+    spi_speed: Option<SpiSpeed>,
     op_id: String,
     on_progress: Channel<ProgressEvent>,
 ) -> CommandResult<()> {
@@ -430,6 +444,7 @@ pub async fn erase(
         part,
         op_id,
         overrides.unwrap_or_default(),
+        spi_speed,
         channel_sink(on_progress),
         move |bench, backend, session, ctx| {
             let receipt = bench.waive_with_confirmation(backend, session)?;
@@ -1262,9 +1277,27 @@ mod tests {
             part.into(),
             "op".into(),
             Overrides::default(),
+            None,
             |_| {},
             op,
         ))
+    }
+
+    #[test]
+    fn chip_commands_hand_the_spi_speed_to_the_operation() {
+        let ops = DeviceOps::default();
+        ops.set_minipro_path(Some(std::env::current_exe().unwrap()));
+        let seen = tauri::async_runtime::block_on(run_on_chip(
+            &ops,
+            "W25Q32BV@SOIC8".into(),
+            "op".into(),
+            Overrides::default(),
+            Some(SpiSpeed::Mhz15),
+            |_| {},
+            |_, _, _, ctx| Ok(ctx.spi_speed()),
+        ))
+        .unwrap();
+        assert_eq!(seen, Some(SpiSpeed::Mhz15));
     }
 
     #[test]

@@ -200,6 +200,32 @@ impl MiniproEngine {
             .map_err(|err| self.engine_error(err))
     }
 
+    /// [`op_args`], plus the SPI speed `ctx` asks for when this minipro takes
+    /// one. When it doesn't, the log says so rather than leave the choice
+    /// looking like it counted.
+    fn chip_args(
+        &self,
+        part: &str,
+        rest: &[&str],
+        takes_image: bool,
+        ctx: &OpContext,
+    ) -> EngineResult<Vec<OsString>> {
+        let mut args = op_args(part, rest, takes_image, ctx)?;
+        if let Some(speed) = ctx.spi_speed() {
+            if self.binary.takes_speed_option() {
+                // After `-p <part>`: minipro applies `-o` to the part it knows.
+                let option = format!("speed={}", speed.as_minipro_arg());
+                args.splice(2..2, ["-o".into(), option.into()]);
+            } else {
+                ctx.emit(ProgressEvent::Info {
+                    message: "This minipro isn't burnwright's own, so the SPI speed is left to it."
+                        .into(),
+                });
+            }
+        }
+        Ok(args)
+    }
+
     /// `err` as an [`EngineError`]. Unlike the plain conversion, this knows
     /// which algorithm file the binary was pointed at, so a failure to open
     /// it is recognised whatever the file is called.
@@ -341,7 +367,7 @@ impl Engine for MiniproEngine {
     }
 
     fn read(&self, part: &str, kind: MemoryKind, ctx: &OpContext) -> EngineResult<Vec<u8>> {
-        let args = op_args(part, &["-c", kind.as_minipro_arg(), "-r", "-"], false, ctx)?;
+        let args = self.chip_args(part, &["-c", kind.as_minipro_arg(), "-r", "-"], false, ctx)?;
         Ok(self.run(Operation::Read, args, None, ctx)?.stdout)
     }
 
@@ -352,7 +378,7 @@ impl Engine for MiniproEngine {
         data: &[u8],
         ctx: &OpContext,
     ) -> EngineResult<()> {
-        let args = op_args(part, &["-c", kind.as_minipro_arg(), "-w", "-"], true, ctx)?;
+        let args = self.chip_args(part, &["-c", kind.as_minipro_arg(), "-w", "-"], true, ctx)?;
         check_data(data, "write")?;
         self.run(Operation::Write, args, Some(data), ctx)?;
         Ok(())
@@ -365,14 +391,14 @@ impl Engine for MiniproEngine {
         data: &[u8],
         ctx: &OpContext,
     ) -> EngineResult<()> {
-        let args = op_args(part, &["-c", kind.as_minipro_arg(), "-m", "-"], true, ctx)?;
+        let args = self.chip_args(part, &["-c", kind.as_minipro_arg(), "-m", "-"], true, ctx)?;
         check_data(data, "verify")?;
         self.run(Operation::Verify, args, Some(data), ctx)?;
         Ok(())
     }
 
     fn blank_check(&self, part: &str, ctx: &OpContext) -> EngineResult<bool> {
-        let args = op_args(part, &["-b"], false, ctx)?;
+        let args = self.chip_args(part, &["-b"], false, ctx)?;
         match self.run_raw(Operation::BlankCheck, args, None, ctx) {
             Ok(_) => Ok(true),
             Err(ProcessError::Failed { ref stderr, .. })
@@ -385,7 +411,7 @@ impl Engine for MiniproEngine {
     }
 
     fn erase(&self, part: &str, ctx: &OpContext) -> EngineResult<()> {
-        let args = op_args(part, &["-E"], false, ctx)?;
+        let args = self.chip_args(part, &["-E"], false, ctx)?;
         self.run(Operation::Erase, args, None, ctx)?;
         Ok(())
     }
