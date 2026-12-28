@@ -46,6 +46,36 @@ support, move `vendor/minipro` to it and drop `vendor/minipro-t76`, the
 `t76` variant in `scripts/minipro/`, its `tauri.conf.json` entries and
 `crates/engine/src/route.rs`.
 
+## SPI speed on the T48
+
+minipro 0.7.4 clocks a 25-series SPI flash at 3 MHz on a T48 unless it's told
+otherwise. Later versions default to about 8 MHz. So burnwright passes
+`-o speed=7.5`, and the Chip panel offers the other speeds 0.7.4 has: 3, 15
+and 30 MHz. The choice is remembered.
+
+Reading a 16 MiB W25Q128JV in a SOIC-8 socket adapter (T48 firmware 00.1.35,
+Linux, 2026-12-24), once at each speed. All four reads were byte-identical:
+
+| SPI speed | Time |
+|---|---|
+| 3 MHz | 38.8 s |
+| 7.5 MHz | 20.9 s |
+| 15 MHz | 11.9 s |
+| 30 MHz | 7.3 s |
+
+The same chip was also erased, blank-checked and written at 7.5 MHz, and read
+back identical. Writing took 58.9 s, against 78.2 s at 3 MHz. Writes at 15 and
+30 MHz haven't been tried.
+
+One chip in a socket doesn't say anything about a clip or long wires. Go
+slower if reads don't repeat.
+
+Only the bundled stable build gets the option. Later minipro calls it
+`spi_clock` and refuses `speed`, so with a minipro you set yourself, or one
+from `PATH`, the speed is left to it and the log says so. The other
+programmers 0.7.4 drives take no notice of the option, so it isn't sent for
+them.
+
 ## The T76's algorithm file
 
 The T76 is FPGA-based and holds no bitstreams. At the start of every chip

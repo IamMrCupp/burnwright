@@ -294,8 +294,41 @@ pub struct Overrides {
 /// Receives progress events from a running operation, on a background thread.
 pub type ProgressSink = Arc<dyn Fn(ProgressEvent) + Send + Sync>;
 
-/// Per-operation plumbing: where progress goes, how to cancel, and which of
-/// minipro's checks are off for this run.
+/// How fast a T48 clocks a 25-series SPI flash.
+///
+/// minipro 0.7.4 runs it at 3 MHz unless it's told otherwise; later versions
+/// default to about 8 MHz. Only a T48 takes any notice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SpiSpeed {
+    /// 3 MHz: what 0.7.4 does by itself, for a clip or long wires.
+    #[serde(rename = "3")]
+    Mhz3,
+    /// 7.5 MHz, about what later minipro defaults to.
+    #[default]
+    #[serde(rename = "7.5")]
+    Mhz7_5,
+    /// 15 MHz.
+    #[serde(rename = "15")]
+    Mhz15,
+    /// 30 MHz, the fastest there is.
+    #[serde(rename = "30")]
+    Mhz30,
+}
+
+impl SpiSpeed {
+    /// The value minipro 0.7.4 takes for `-o speed=`.
+    pub(crate) fn as_minipro_arg(self) -> &'static str {
+        match self {
+            SpiSpeed::Mhz3 => "3",
+            SpiSpeed::Mhz7_5 => "7.5",
+            SpiSpeed::Mhz15 => "15",
+            SpiSpeed::Mhz30 => "30",
+        }
+    }
+}
+
+/// Per-operation plumbing: where progress goes, how to cancel, which of
+/// minipro's checks are off for this run, and how fast to clock an SPI flash.
 ///
 /// Clone the [`CancelHandle`] (via [`cancel_handle`](Self::cancel_handle))
 /// before starting the operation and call [`CancelHandle::cancel`] from any
@@ -306,6 +339,7 @@ pub struct OpContext {
     progress: Option<ProgressSink>,
     cancel: CancelHandle,
     overrides: Overrides,
+    spi_speed: Option<SpiSpeed>,
 }
 
 impl OpContext {
@@ -338,6 +372,17 @@ impl OpContext {
         self.overrides
     }
 
+    /// Clock the SPI flash at `speed`. `None` leaves it to minipro.
+    pub fn with_spi_speed(mut self, speed: Option<SpiSpeed>) -> Self {
+        self.spi_speed = speed;
+        self
+    }
+
+    /// The SPI speed asked for, if one was.
+    pub fn spi_speed(&self) -> Option<SpiSpeed> {
+        self.spi_speed
+    }
+
     /// The handle that cancels operations run with this context.
     pub fn cancel_handle(&self) -> CancelHandle {
         self.cancel.clone()
@@ -362,6 +407,7 @@ impl fmt::Debug for OpContext {
             .field("progress", &self.progress.is_some())
             .field("cancel", &self.cancel)
             .field("overrides", &self.overrides)
+            .field("spi_speed", &self.spi_speed)
             .finish()
     }
 }
@@ -631,6 +677,22 @@ mod tests {
         let ctx = OpContext::new();
         assert_eq!(ctx.overrides(), Overrides::default());
         assert!(ctx.with_overrides(only_id).overrides().ignore_chip_id);
+    }
+
+    #[test]
+    fn spi_speeds_cross_the_ipc_as_minipro_spells_them() {
+        for speed in [
+            SpiSpeed::Mhz3,
+            SpiSpeed::Mhz7_5,
+            SpiSpeed::Mhz15,
+            SpiSpeed::Mhz30,
+        ] {
+            let json = serde_json::to_value(speed).unwrap();
+            assert_eq!(json, speed.as_minipro_arg());
+            assert_eq!(serde_json::from_value::<SpiSpeed>(json).unwrap(), speed);
+        }
+        assert!(serde_json::from_str::<SpiSpeed>("\"8\"").is_err());
+        assert_eq!(OpContext::new().spi_speed(), None);
     }
 
     #[test]

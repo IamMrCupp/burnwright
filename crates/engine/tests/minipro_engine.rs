@@ -23,7 +23,7 @@ use engine::{
     Bench, ChipCatalog, ChipCheck, ChipId, ChipKind, ChipSocket, DeviceInfo, DeviceState, Engine,
     EngineError, FirmwareStatus, MemoryKind, MiniproBackend, MiniproBinary, MiniproBuild,
     MiniproEngine, MiniproRoutes, OpContext, Operation, Overrides, PinCheck, Probe, Programmer,
-    ProgressEvent, SpiPins, Stage, WaiveReason,
+    ProgressEvent, SpiPins, SpiSpeed, Stage, WaiveReason,
 };
 
 mod common;
@@ -174,6 +174,14 @@ fn main() {
         (
             "a_wrong_chip_still_stops_a_socket_operation",
             a_wrong_chip_still_stops_a_socket_operation,
+        ),
+        (
+            "the_spi_speed_goes_on_every_chip_operation",
+            the_spi_speed_goes_on_every_chip_operation,
+        ),
+        (
+            "a_minipro_that_is_not_ours_gets_no_spi_speed",
+            a_minipro_that_is_not_ours_gets_no_spi_speed,
         ),
         (
             "the_bench_sends_a_t76_the_algorithm_file",
@@ -1190,6 +1198,51 @@ fn a_wrong_chip_still_stops_a_socket_operation() {
         fake.calls(),
         vec![args(&["-p", PART, "-y", "-c", "code", "-r", "-"])]
     );
+}
+
+fn the_spi_speed_goes_on_every_chip_operation() {
+    let mut fake = Fake::new("spi-speed").stdout(b"x");
+    fake.binary = fake.binary.clone().with_speed_option();
+    let engine = fake.engine();
+    let fast = OpContext::new().with_spi_speed(Some(SpiSpeed::Mhz7_5));
+    engine.read(PART, MemoryKind::Code, &fast).unwrap();
+    engine.write(PART, MemoryKind::Code, b"x", &fast).unwrap();
+    engine.verify(PART, MemoryKind::Code, b"x", &fast).unwrap();
+    engine.blank_check(PART, &fast).unwrap();
+    engine.erase(PART, &fast).unwrap();
+    // Nothing asked for: minipro is left to it.
+    engine.erase(PART, &ctx()).unwrap();
+    let speed = ["-p", PART, "-o", "speed=7.5"];
+    let with = |rest: &[&str]| args(&[&speed, rest].concat());
+    assert_eq!(
+        fake.calls(),
+        vec![
+            with(&["-c", "code", "-r", "-"]),
+            with(&["-c", "code", "-w", "-"]),
+            with(&["-c", "code", "-m", "-"]),
+            with(&["-b"]),
+            with(&["-E"]),
+            args(&["-p", PART, "-E"]),
+        ]
+    );
+}
+
+fn a_minipro_that_is_not_ours_gets_no_spi_speed() {
+    // Later minipro refuses `-o speed`, and every operation would fail.
+    let fake = Fake::new("spi-speed-own").stdout(b"x");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = seen.clone();
+    let asking = OpContext::new()
+        .with_spi_speed(Some(SpiSpeed::Mhz15))
+        .with_progress(move |event| sink.lock().unwrap().push(event));
+    fake.engine().read(PART, MemoryKind::Code, &asking).unwrap();
+    assert_eq!(
+        fake.calls(),
+        vec![args(&["-p", PART, "-c", "code", "-r", "-"])]
+    );
+    assert!(seen.lock().unwrap().iter().any(
+        |e| matches!(e, ProgressEvent::Info { message } if message.contains("SPI speed is left"))
+    ));
 }
 
 fn the_bench_sends_a_t76_the_algorithm_file() {

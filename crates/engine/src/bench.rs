@@ -502,6 +502,7 @@ fn mutating_context(
                 progress: ctx.progress.clone(),
                 cancel: CancelHandle::default(),
                 overrides: ctx.overrides,
+                spi_speed: ctx.spi_speed,
             })
         }
     }

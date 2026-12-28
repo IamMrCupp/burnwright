@@ -76,7 +76,7 @@ export interface FakeEngineOptions {
 export interface FakeCall {
   command: string;
   part?: string;
-  options?: Pick<OperationOptions, "ignoreChipId" | "ignoreSize">;
+  options?: Pick<OperationOptions, "ignoreChipId" | "ignoreSize" | "spiSpeed">;
   pinCheck?: boolean;
   path?: string;
   /** The format `saveImage` was told to write, when it was told. */
@@ -507,7 +507,8 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
    * the socket.
    */
   function open(part: string, flags: string, opts: OperationOptions) {
-    const overrides = `${opts.ignoreChipId ? " -y" : ""}${opts.ignoreSize ? " -s" : ""}`;
+    const speed = opts.spiSpeed ? ` -o speed=${opts.spiSpeed}` : "";
+    const overrides = `${speed}${opts.ignoreChipId ? " -y" : ""}${opts.ignoreSize ? " -s" : ""}`;
     opts.onProgress?.({
       type: "command",
       line: `minipro -p ${/^[\w@.+-]+$/.test(part) ? part : `'${part}'`}${overrides} ${flags}`,
@@ -836,5 +837,9 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
 }
 
 function pick(opts: OperationOptions): FakeCall["options"] {
-  return { ignoreChipId: opts.ignoreChipId ?? false, ignoreSize: opts.ignoreSize ?? false };
+  return {
+    ignoreChipId: opts.ignoreChipId ?? false,
+    ignoreSize: opts.ignoreSize ?? false,
+    ...(opts.spiSpeed && { spiSpeed: opts.spiSpeed }),
+  };
 }

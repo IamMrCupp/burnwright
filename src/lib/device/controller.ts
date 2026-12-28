@@ -34,6 +34,7 @@ import {
   type Programmer,
   type ProgressEvent,
   type SpiPins,
+  type SpiSpeed,
 } from "../engine";
 import { isSizeMismatch } from "./chip";
 import { fingerprint } from "./fingerprint";
@@ -65,6 +66,7 @@ import {
   operationAvailability,
   reducer,
   selectedInfo,
+  spiSpeedFor,
   unsavedBuffer,
   type Action,
   type ChipRef,
@@ -169,7 +171,10 @@ export class DeviceController {
     this.recent = deps.recent;
     this.settings = deps.settings;
     this.closeWindow = deps.closeWindow ?? (() => {});
-    this.state = initialState(deps.recent?.load() ?? []);
+    this.state = initialState(
+      deps.recent?.load() ?? [],
+      deps.settings?.loadSpiSpeed() ?? undefined,
+    );
     this.restored = this.restoreAlgorithmFile();
     this.bufferRestored = this.restoreBuffer();
   }
@@ -512,6 +517,13 @@ export class DeviceController {
       text: `Selected ${remembered.name} again: it was selected on the ${label} last time. Nothing was read from the chip.`,
     });
   }
+
+  /** Clock SPI flash at `speed` from the next operation on, and remember it. */
+  setSpiSpeed = (speed: SpiSpeed): void => {
+    if (this.state.running) return;
+    this.dispatch({ type: "spi_speed_chosen", speed });
+    this.settings?.saveSpiSpeed(speed);
+  };
 
   /**
    * Auto: read the ID of the 25-series SPI flash in the socket and list the
@@ -987,6 +999,7 @@ export class DeviceController {
       signal: abort.signal,
       ignoreChipId: overrides.ignoreChipId,
       ignoreSize: overrides.ignoreSize,
+      spiSpeed: spiSpeedFor(this.state) ?? undefined,
     };
     let outcome: Outcome;
     let lostProgrammer = false;
@@ -1092,6 +1105,7 @@ export class DeviceController {
           onProgress: options.onProgress,
           signal: options.signal,
           ignoreChipId: options.ignoreChipId,
+          spiSpeed: options.spiSpeed,
         }),
       );
       this.dispatch({ type: "diff_opened", diff: { chip, read, after: op } });

@@ -206,6 +206,14 @@ describe("device commands", () => {
     }
   });
 
+  it("sends the SPI speed with chip operations, or null to leave it to minipro", async () => {
+    invoke.mockResolvedValue(undefined);
+    await engine.erase("A");
+    expect(lastArgs("erase").spiSpeed).toBeNull();
+    await engine.erase("A", { spiSpeed: "7.5" });
+    expect(lastArgs("erase").spiSpeed).toBe("7.5");
+  });
+
   it("sends no overrides with detect or checkChip", async () => {
     invoke.mockResolvedValue({});
     await engine.detect();
