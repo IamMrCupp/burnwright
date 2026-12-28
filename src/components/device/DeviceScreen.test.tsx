@@ -98,6 +98,32 @@ describe("programmer bar", () => {
     expect(button("Detect again")).toBeEnabled();
   });
 
+  it("lets the user pick between two programmers, and says which a write goes to", async () => {
+    const t76 = {
+      programmer: "T76",
+      firmware: "01.1.32",
+      chip: null,
+      firmware_status: null,
+      firmware_expected: null,
+      support_warning: null,
+    };
+    setup({ alsoPlugged: [t76], socket: { chip: "EEPROM16", memory: ramp(16) } });
+    click("Detect");
+    const bar = screen.getByRole("region", { name: "Programmer" });
+    const picker = await within(bar).findByRole("combobox", { name: "Use the" });
+    expect(within(picker).getAllByRole("option").map((o) => o.textContent)).toEqual(["T48", "T76"]);
+    expect(await within(bar).findByText("T48, firmware 01.1.32")).toBeInTheDocument();
+    fireEvent.change(picker, { target: { value: "a466:1a86@1-2" } });
+    expect(await within(bar).findByText("T76, firmware 01.1.32")).toBeInTheDocument();
+    expect(picker).toHaveValue("a466:1a86@1-2");
+
+    await pick("EEPROM16");
+    click("Erase");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "More than one programmer is plugged in. This is the chip in the T76.",
+    );
+  });
+
   it("tells a T76 owner about the algorithm file and lets them choose their own", async () => {
     const { fake, dialogs } = setup({
       programmer: {
@@ -194,6 +220,8 @@ describe("programmer bar", () => {
       settings: {
         loadAlgorithmPath: () => "/home/me/xgecu/algorithm.xml",
         saveAlgorithmPath: () => {},
+        loadProgrammerPick: () => null,
+        saveProgrammerPick: () => {},
         loadLastChip: () => null,
         saveLastChip: () => {},
         loadLastBuffer: () => null,

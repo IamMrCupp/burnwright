@@ -1,6 +1,6 @@
 //! Which minipro build drives which programmer.
 //!
-//! burnwright bundles two unmodified minipro builds (see
+//! burnwright bundles two minipro builds, both from unmodified source (see
 //! `scripts/minipro/versions.sh` and issue #13):
 //!
 //! - **stable**, minipro's last release (0.7.4), for the TL866A/CS,
@@ -18,13 +18,32 @@
 //! A minipro the user chose (a configured path or `BURNWRIGHT_MINIPRO`) or one
 //! from `PATH` drives everything: there's only one binary, and routing never
 //! swaps it for another.
+//!
+//! # More than one programmer
+//!
+//! minipro opens the first USB ID it knows and has no option to say which.
+//! The bundled builds are linked with `scripts/minipro/usb-select.c`, which
+//! adds two environment variables: one lists the programmers on USB
+//! ([`attached`]), the other ties a run to one of them
+//! ([`MiniproRoutes::on_usb`]). A run tied to a programmer that isn't there
+//! finds none; it never falls through to another. A minipro that isn't ours
+//! has neither, so nothing is listed and nothing is tied.
 
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::locate::MiniproBinary;
+use crate::diagnose::known_programmer;
+use crate::locate::{MiniproBinary, MiniproSource};
+use crate::progress::Operation;
 use crate::{DeviceInfo, Engine, EngineError, EngineResult, MiniproEngine, OpContext};
+
+/// Makes a bundled minipro list the programmers on USB and exit.
+pub const USB_LIST_ENV: &str = "BURNWRIGHT_USB_LIST";
+/// Ties a bundled minipro to one programmer, by [`AttachedProgrammer::id`].
+pub const USB_DEVICE_ENV: &str = "BURNWRIGHT_USB_DEVICE";
+/// The first line of the list. Anything else didn't come from usb-select.c.
+const USB_LIST_HEADER: &str = "burnwright-usb 1";
 
 /// Which bundled minipro build drives a programmer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -95,10 +114,100 @@ impl MiniproRoutes {
         }
     }
 
+    /// Tie every run to the programmer `usb` names, an
+    /// [`AttachedProgrammer::id`]. `None` leaves the choice to minipro, and
+    /// so does a minipro that isn't one of the bundled builds.
+    pub fn on_usb(self, usb: Option<&str>) -> Self {
+        let Some(usb) = usb else { return self };
+        let tie = |binary: MiniproBinary| match binary.source() {
+            MiniproSource::Sidecar => binary.with_env(USB_DEVICE_ENV, usb),
+            _ => binary,
+        };
+        Self {
+            stable: tie(self.stable),
+            t76: self.t76.map(tie),
+        }
+    }
+
     /// The T76 build, if it's a separate binary.
     pub fn t76(&self) -> Option<&MiniproBinary> {
         self.t76.as_ref()
     }
+}
+
+/// A programmer on USB, whether or not it's the one in use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachedProgrammer {
+    /// Names it to [`MiniproRoutes::on_usb`]: `"a466:1a86@2-3"`, its USB ID
+    /// and the port it's in.
+    pub id: String,
+    /// The port on its own (`"2-3"`), to tell two of the same model apart.
+    pub port: String,
+    /// The model (`"T48"`), when minipro was asked and answered.
+    pub model: Option<String>,
+    /// Every model that uses this USB ID (`"TL866II+ / T48 / T56"`).
+    pub models: String,
+}
+
+/// The programmers on USB, in the order minipro looks for them.
+///
+/// When there's more than one, each is asked for its model (`-k`), because
+/// the T48, T56 and TL866II+ share a USB ID. One that doesn't answer is still
+/// listed. No chip is touched, and nothing goes to `ctx`'s progress. Empty
+/// when minipro isn't a bundled build, or can't list: then there's no choice
+/// to offer, and minipro opens what it finds.
+pub fn attached(routes: &MiniproRoutes, ctx: &OpContext) -> EngineResult<Vec<AttachedProgrammer>> {
+    if routes.stable.source() != MiniproSource::Sidecar {
+        return Ok(Vec::new());
+    }
+    let quiet = OpContext::new().with_cancel(ctx.cancel_handle());
+    let listed = routes
+        .stable
+        .command(Operation::Other)
+        .env(USB_LIST_ENV, "1")
+        .cancel_handle(quiet.cancel_handle())
+        .run(|_| {});
+    let mut found = match listed {
+        Ok(output) => parse_usb_list(&String::from_utf8_lossy(&output.stdout)),
+        Err(err @ crate::ProcessError::Cancelled { .. }) => return Err(err.into()),
+        Err(_) => Vec::new(),
+    };
+    if found.len() > 1 {
+        for programmer in &mut found {
+            let tied = routes.clone().on_usb(Some(&programmer.id));
+            match detect(&tied, &quiet) {
+                Ok((info, _)) => programmer.model = Some(info.programmer),
+                Err(err @ EngineError::Cancelled { .. }) => return Err(err),
+                Err(_) => {}
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The list usb-select.c prints. Without its header line it's some other
+/// minipro's output, and lists nothing.
+fn parse_usb_list(stdout: &str) -> Vec<AttachedProgrammer> {
+    let mut lines = stdout.lines().map(str::trim);
+    if lines.next() != Some(USB_LIST_HEADER) {
+        return Vec::new();
+    }
+    lines
+        .filter_map(|id| {
+            let (usb_id, port) = id.split_once('@')?;
+            let (vid, pid) = usb_id.split_once(':')?;
+            let known = known_programmer(
+                u16::from_str_radix(vid, 16).ok()?,
+                u16::from_str_radix(pid, 16).ok()?,
+            )?;
+            Some(AttachedProgrammer {
+                id: id.to_string(),
+                port: port.to_string(),
+                model: None,
+                models: known.models.to_string(),
+            })
+        })
+        .collect()
 }
 
 /// Detect the connected programmer and the build that drives it.
@@ -189,6 +298,27 @@ mod tests {
         let t76 = single.for_operation(MiniproBuild::T76, Some(file));
         assert_eq!(t76.program(), Path::new("/opt/minipro"));
         assert_eq!(t76.algorithms(), Some(file));
+    }
+
+    #[test]
+    fn the_usb_list_is_only_taken_from_usb_select() {
+        let list = parse_usb_list(
+            "burnwright-usb 1\r\na466:0a53@1-4.3\r\na466:1a86@2-4.3\r\nnonsense\r\n",
+        );
+        let rows: Vec<_> = list
+            .iter()
+            .map(|p| (p.id.as_str(), p.port.as_str(), p.models.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("a466:0a53@1-4.3", "1-4.3", "TL866II+ / T48 / T56"),
+                ("a466:1a86@2-4.3", "2-4.3", "T76"),
+            ]
+        );
+        assert_eq!(parse_usb_list("burnwright-usb 1\n"), []);
+        assert_eq!(parse_usb_list("a466:0a53@1-4.3\n"), []);
+        assert_eq!(parse_usb_list(""), []);
     }
 
     #[test]

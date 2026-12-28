@@ -37,6 +37,7 @@ struct Inner {
     algorithm_path: Option<PathBuf>,
     bundled: Bundled,
     programmer: Option<String>,
+    usb: Option<String>,
     backup_dir: Option<PathBuf>,
     flashrom_path: Option<PathBuf>,
     sessions: Vec<Session>,
@@ -54,8 +55,9 @@ struct Active {
 /// with the same claim can't run together; two with different claims can.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Claim {
-    /// Any XGecu programmer. minipro opens whichever one it finds, so two of
-    /// them can't be told apart, whatever model the probe names.
+    /// Any XGecu programmer. One at a time, even with two plugged in: the app
+    /// works on the picked one, and a minipro that isn't the bundled one opens
+    /// whichever it finds.
     Xgecu,
     /// One SPI master, at any clock.
     Spi(SpiMaster),
@@ -237,6 +239,25 @@ impl DeviceOps {
     /// operation.
     pub fn set_programmer(&self, model: &str) {
         self.lock().programmer = Some(model.to_string()).filter(|m| !m.trim().is_empty());
+    }
+
+    /// The programmer every operation is tied to, by the id
+    /// `engine::route::attached` lists it under. `None` before any detect,
+    /// or when minipro can't be told which one to open.
+    pub fn usb(&self) -> Option<String> {
+        self.lock().usb.clone()
+    }
+
+    /// Tie later operations to `usb`. A different programmer has a different
+    /// chip in it, so a change closes the session open on the old one.
+    pub fn set_usb(&self, usb: Option<String>) {
+        let mut inner = self.lock();
+        if inner.usb != usb {
+            inner
+                .sessions
+                .retain(|s| Claim::of(s.probe()) != Claim::Xgecu);
+            inner.usb = usb;
+        }
     }
 
     /// Record where backups go.
@@ -562,6 +583,23 @@ mod tests {
         assert!(ops.close_session(id));
         assert_eq!(ops.session(id), None);
         assert!(!ops.close_session(id));
+    }
+
+    #[test]
+    fn switching_programmer_closes_the_session_on_the_old_one() {
+        let ops = DeviceOps::default();
+        ops.set_usb(Some("a466:0a53@1-1".into()));
+        let socket = session_on(xgecu(Some("T48")));
+        let spi = session_on(ch341a());
+        let (socket_id, spi_id) = (socket.id(), spi.id());
+        ops.keep_session(socket);
+        ops.keep_session(spi);
+        ops.set_usb(Some("a466:0a53@1-1".into()));
+        assert!(ops.session(socket_id).is_some(), "the same programmer");
+        ops.set_usb(Some("a466:1a86@1-2".into()));
+        assert_eq!(ops.usb().as_deref(), Some("a466:1a86@1-2"));
+        assert_eq!(ops.session(socket_id), None);
+        assert!(ops.session(spi_id).is_some());
     }
 
     #[test]

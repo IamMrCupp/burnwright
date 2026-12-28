@@ -58,7 +58,7 @@ pub use process::{
     CancelHandle, DeviceState, MiniproCommand, MiniproProcess, ProcessError, ProcessOutput,
 };
 pub use progress::{Operation, ProgressEvent, ProgressParser, Stage};
-pub use route::{MiniproBuild, MiniproRoutes};
+pub use route::{AttachedProgrammer, MiniproBuild, MiniproRoutes};
 
 use std::fmt;
 use std::sync::Arc;

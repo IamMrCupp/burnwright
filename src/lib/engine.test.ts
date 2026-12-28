@@ -206,6 +206,14 @@ describe("device commands", () => {
     }
   });
 
+  it("names the programmer detect is to use", async () => {
+    invoke.mockResolvedValue({});
+    await engine.detect();
+    expect(lastArgs("detect").usb).toBeNull();
+    await engine.detect("a466:1a86@2-3");
+    expect(lastArgs("detect").usb).toBe("a466:1a86@2-3");
+  });
+
   it("sends the SPI speed with chip operations, or null to leave it to minipro", async () => {
     invoke.mockResolvedValue(undefined);
     await engine.erase("A");

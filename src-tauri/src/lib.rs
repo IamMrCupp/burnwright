@@ -99,6 +99,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::list_programmers,
             commands::detect,
             commands::check_chip,
             commands::detect_spi,

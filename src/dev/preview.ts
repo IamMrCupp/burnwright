@@ -15,7 +15,8 @@
 //
 // `?programmer=none` starts with nothing plugged in, `?programmer=t76` or
 // `tl866ii` with another model, and `?firmware=old` with out-of-date
-// firmware. The pretend T76 has no algorithm file until one is chosen
+// firmware. `?also=t76` plugs a second one in beside it, to pick between.
+// The pretend T76 has no algorithm file until one is chosen
 // ("Choose file…" picks a pretend one; `?algorithms=installed` starts with
 // one where minipro looks).
 //
@@ -77,8 +78,8 @@ function pattern(): Uint8Array {
   return bytes;
 }
 
-function programmer(params: URLSearchParams): DeviceInfo | null {
-  const model = params.get("programmer");
+function programmer(params: URLSearchParams, which = "programmer"): DeviceInfo | null {
+  const model = params.get(which);
   if (model === "none") return null;
   const old = params.get("firmware") === "old";
   const names: Record<string, string> = { t76: "T76", tl866ii: "TL866II+", t56: "T56" };
@@ -143,6 +144,9 @@ export function previewSetup(): {
   file[0x1234] ^= 0xff;
   const engine = createFakeEngine({
     programmer: programmer(params),
+    alsoPlugged: params.has("also")
+      ? [programmer(params, "also")].filter((p) => p !== null)
+      : undefined,
     socket: { chip: "W25Q32BV@SOIC8", memory: onChip },
     files: {
       "/preview/firmware.bin": file,

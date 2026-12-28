@@ -84,7 +84,9 @@ zlib-$ZLIB_VERSION.tar.gz (+ .asc)
   SHA-256 $ZLIB_SHA256. Unmodified.
 burnwright/scripts/minipro/
   build-sidecar.sh builds all of the above into the sidecars; versions.sh pins
-  the third-party sources. The other scripts check and package the result.
+  the third-party sources. usb-select.c and usb-select.h are burnwright's own
+  (GPL-3.0-or-later), linked into both sidecars to choose which programmer
+  minipro opens. The other scripts check and package the result.
 burnwright/.github/minipro-windows/compat.h
   Force-included on Windows to supply stpcpy() (upstream MR !301).
 

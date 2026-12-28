@@ -13,6 +13,7 @@ macOS · Linux · Windows. No closed-source vendor software required.
 > from those instead of typing the part number. Main (code) memory only
 > for now: no EEPROM data memory, no fuses. When it can't find a programmer it
 > says why (USB permissions, out-of-date firmware, a T76 on a USB 3 link).
+> With more than one plugged in, you pick which to use.
 >
 > What's been on real hardware: a T48 and a T76 on macOS — found, identified,
 > and run through chip checks and reads with an empty socket. The installers
