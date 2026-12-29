@@ -11,6 +11,8 @@ recognised.
 It follows the **Programmer** bench. A Laptop EC backup goes straight to a file;
 open that file on the Programmer bench to inspect it.
 
+![Inspect on the preview's made-up image: the entropy strip, three formats and the strings](images/inspect.png)
+
 ## Using it
 
 Get something into the buffer — read a chip or **Open…** a file — then
@@ -133,8 +135,8 @@ What it doesn't find:
 
 **Strings are whatever was on the chip**, and that includes Wi-Fi keys, admin
 passwords and serial numbers. Nothing leaves the machine, but the list puts
-all of them on one screen. With **Stream page** → **Hide file paths in this
-window** on, the panel says how many strings there are and draws none of
+all of them on one screen. With **Stream page** → **Hide private details in
+this window** on, the panel says how many strings there are and draws none of
 them. The hex view isn't covered: it shows the bytes it's on, as it always
 has.
 

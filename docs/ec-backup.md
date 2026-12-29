@@ -13,6 +13,8 @@ until a backup is mandatory and proven.
 > flashrom replaying what flashrom 1.8.0 prints. A read can't hurt the chip,
 > but the wiring can — read the checklist.
 
+![The Laptop EC bench after a backup, drawn with the preview's pretend chip](images/laptop-ec.png)
+
 ## What you need
 
 - **flashrom**, 1.2 or newer. burnwright doesn't ship one. `brew install flashrom`
