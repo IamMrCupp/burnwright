@@ -250,9 +250,9 @@ progress. File paths, the log and the buffer stay in the app.
 It's off by default: **Stream page** in the top-right corner turns it on. It
 listens on this computer only.
 
-To show the whole window instead, capture it in OBS and turn on **Hide file
-paths in this window** in the same panel: every path in the log and
-everywhere else reads `[hidden]`. More on both in
+To show the whole window instead, capture it in OBS and turn on **Hide private
+details in this window** in the same panel: folders and the programmer's
+serial read `[hidden]`, in the log and everywhere else. More on both in
 [docs/stream-page.md](docs/stream-page.md).
 
 ## Support

@@ -99,7 +99,7 @@ export function StreamControl({ controller }: StreamControlProps) {
       </button>
       {settings.hidePaths && (
         // Said in the window itself, so it can be checked before going live.
-        <span className="stream-hidden">Paths hidden</span>
+        <span className="stream-hidden">Details hidden</span>
       )}
       {open && (
         <section id={panelId} className="panel stream-panel" aria-label="Stream page">
@@ -157,12 +157,13 @@ export function StreamControl({ controller }: StreamControlProps) {
               checked={settings.hidePaths}
               onChange={(event) => controller.setHidePaths(event.target.checked)}
             />
-            Hide file paths in this window
+            Hide private details in this window
           </label>
           <p className="hint">
-            For when OBS captures the window itself. Every path, in the log and everywhere
-            else, reads [hidden]. Files open and save as usual, and the system's own open and
-            save panels aren't covered.
+            For when OBS captures the window itself. Folders and the programmer's
+            serial read [hidden], in the log and everywhere else. File names and the hex view
+            still show. Files open and save as usual, and the system's own open and save
+            panels aren't covered.
           </p>
         </section>
       )}

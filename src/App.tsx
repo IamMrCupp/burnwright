@@ -71,7 +71,7 @@ function App({
   // The programmer's screen is taken down while the EC's is up. Its hex
   // editor's edits, undo history and cursor wait here until it's back.
   const [editorMemory] = useState(createEditorMemory);
-  // The window is on a stream: both benches draw their paths hidden.
+  // The window is on a stream: both benches hide their private details.
   const hidePaths = useSyncExternalStore(
     stream.subscribe,
     () => stream.getState().settings.hidePaths,

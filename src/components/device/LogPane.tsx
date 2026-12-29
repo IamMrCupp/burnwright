@@ -97,7 +97,7 @@ export const LogPane = memo(function LogPane({
   // scroll that goes with it are drawn together. With the scroll after the
   // paint, the app's WebKit could leave the whole box undrawn until it was
   // scrolled by hand, after an update that rewrote every line and moved the
-  // log at once: turning "Hide file paths" on or off with Inspect's strings
+  // log at once: turning "Hide private details" on or off with Inspect's strings
   // open. Chromium never did it.
   useLayoutEffect(() => {
     if (linesRef.current) showNewest(linesRef.current);

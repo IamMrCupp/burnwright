@@ -135,7 +135,7 @@ describe("StringsList", () => {
   it("counts the strings and draws none of them when covered", () => {
     const { container } = render(<StringsList strings={strings(FOUND)} covered onJump={vi.fn()} />);
     expect(screen.getByRole("status")).toHaveTextContent(
-      "4 strings, covered while “Hide file paths in this window” is on.",
+      "4 strings, covered while “Hide private details in this window” is on.",
     );
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByRole("searchbox")).toBeNull();

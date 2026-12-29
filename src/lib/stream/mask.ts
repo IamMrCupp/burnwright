@@ -1,16 +1,18 @@
-// Hides file paths in what a screen draws, for when the window is being
-// captured for a live stream. A path names a home folder at least and a
+// Hides private details in what a screen draws, for when the window is
+// being captured for a live stream: the folders a file is in, and the
+// programmer's serial. A folder names a home directory at least and a
 // customer at worst, and paths turn up all over: the log's "Opened …" and
-// command lines, the buffer's file name, the algorithm file, the EC bench's
-// flashrom and backup lines.
+// command lines, the buffer's tooltip, the algorithm file, the EC bench's
+// flashrom and backup lines. The file's own name stays: whoever's on stream
+// picked it, and a log without it says very little.
 //
 // It works on a screen's whole state, not at each place a path is printed:
-// every string in the state goes through `maskPaths`, so a path that turns
+// every string in the state goes through `maskText`, so a path that turns
 // up somewhere new is covered without anyone remembering to. The state the
 // controller holds is never touched. Opening, saving and the operations run
 // on the real paths; only the copy that's drawn is masked.
 
-/** What a path reads as. Its extension is kept: `[hidden].bin`. */
+/** What a folder reads as, and anything else hidden whole. */
 export const HIDDEN = "[hidden]";
 
 // A path starts with `/`, `~/`, `\\server\` or a drive letter, at the start
@@ -42,51 +44,80 @@ function parent(path: string): string | null {
   return cut > 0 ? path.slice(0, cut) : null;
 }
 
-/** `[hidden]`, with the path's extension if it has a plain one. */
-function hidden(path: string): string {
-  const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
-  const ext = /\.[A-Za-z0-9]{1,8}$/.exec(name);
-  return ext && ext.index > 0 ? `${HIDDEN}${ext[0]}` : HIDDEN;
+/** A path the app holds, and whether it's a folder: its name is then private too. */
+export interface KnownPath {
+  path: string;
+  folder: boolean;
 }
+
+/** A home folder and nothing under it. "/home/jane.doe" looks like a file and isn't. */
+const HOME = /^(?:[A-Za-z]:)?[\\/](?:home|users)[\\/][^\\/]+$/i;
+
+/** What follows the last separator. Empty for a path that ends in one. */
+function baseName(path: string): string {
+  return path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+}
+
+/**
+ * A path as it's drawn: the file's name, or `[hidden]` for what may be a
+ * folder. Without an extension there's no telling the two apart.
+ */
+function shorten(path: string): string {
+  const name = baseName(path);
+  return /.\.[A-Za-z0-9]{1,8}$/.test(name) && !HOME.test(path) ? name : HIDDEN;
+}
+
+/**
+ * The programmer's own numbers, as minipro prints them on every detect:
+ * "Device code: …" and "Serial code: …".
+ */
+const PROGRAMMER_CODE = /^(\s*(?:device|serial) code:[ \t]*)\S.*$/gim;
 
 /** What can follow a known path and still be part of it: the same run `PATH` takes. */
 const PATH_REST = /^[^\s"'`<>|]*/;
 
 /**
- * `text` with every `path` in it hidden, along with whatever runs on from
+ * `text` with every known `path` in it shortened, along with whatever runs on from
  * it: a known folder is usually the start of a longer path. Hiding just the
  * folder would leave `[hidden]/bin/minipro`, and the rest would then be
  * hidden again as a path of its own: `[hidden][hidden]`.
  */
-function hideKnown(text: string, path: string): string {
+function hideKnown(text: string, { path, folder }: KnownPath): string {
   let out = "";
   let from = 0;
   for (let at = text.indexOf(path); at !== -1; at = text.indexOf(path, from)) {
     const rest = PATH_REST.exec(text.slice(at + path.length))?.[0] ?? "";
     const tail = TRAILING.exec(rest)?.[0] ?? "";
     const end = at + path.length + rest.length - tail.length;
-    out += text.slice(from, at) + hidden(text.slice(at, end));
+    const whole = text.slice(at, end);
+    // Nothing deeper than the known path: what it is, is known. "Jane.Doe"
+    // is a folder, and a file called "flashrom" is a file.
+    const deeper = /[\\/]/.test(whole.slice(path.length));
+    out += text.slice(from, at);
+    if (deeper) out += shorten(whole);
+    else out += folder ? HIDDEN : baseName(whole) || HIDDEN;
     from = end;
   }
   return out + text.slice(from);
 }
 
 /**
- * `text` with every path in it hidden. `known` are paths to hide wherever
- * they appear whole: that's what catches one with a space in it, which
+ * `text` with the folders of every path in it hidden, and the programmer's
+ * device and serial codes. `known` are paths to look for wherever they
+ * appear whole: that's what catches one with a space in it, which
  * nothing in the text marks the end of.
  */
-export function maskPaths(text: string, known: readonly string[] = []): string {
-  let masked = text;
-  for (const path of known) {
-    if (path !== "" && masked.includes(path)) masked = hideKnown(masked, path);
+export function maskText(text: string, known: readonly KnownPath[] = []): string {
+  let masked = text.replace(PROGRAMMER_CODE, `$1${HIDDEN}`);
+  for (const one of known) {
+    if (one.path !== "" && masked.includes(one.path)) masked = hideKnown(masked, one);
   }
   return masked.replace(PATH, (_match, before: string, found: string) => {
     const tail = TRAILING.exec(found)?.[0] ?? "";
     const path = tail ? found.slice(0, -tail.length) : found;
     // A lone "/" or "~/" is punctuation, not somewhere on a disk.
     if (path.replace(/[~\\/]/g, "") === "") return before + found;
-    return before + hidden(path) + tail;
+    return before + shorten(path) + tail;
   });
 }
 
@@ -97,19 +128,19 @@ function isPlainObject(value: object): value is Record<string, unknown> {
 
 /**
  * Masks whole states, and remembers every path it has seen so an old log
- * line still reads `[hidden]` after the buffer has moved on to another file.
+ * line is still masked after the buffer has moved on to another file.
  */
 export class PathMasker {
-  /** Paths to hide whole, longest first, so a folder doesn't beat a file inside it. */
-  private known: string[] = [];
+  /** Paths to look for whole, longest first, so a folder doesn't beat a file inside it. */
+  private known: KnownPath[] = [];
   /** Objects already searched for paths. */
   private seen = new WeakSet<object>();
   /** Masked copies, by the object they're a copy of. State objects are never changed in place. */
   private masked = new WeakMap<object, unknown>();
 
   /**
-   * A copy of `state` with the paths in every string hidden. Anything with
-   * no path in it comes back as the same object, so typed arrays (the
+   * A copy of `state` with every string masked. Anything with nothing to
+   * hide in it comes back as the same object, so typed arrays (the
    * buffer's bytes) and unchanged parts keep their identity. `skip` names
    * top-level keys to leave alone: text the user is typing, which a masked
    * copy would write back into the box.
@@ -130,7 +161,7 @@ export class PathMasker {
   }
 
   /**
-   * Hide `path` wherever it appears from now on, and the folder it's in.
+   * Mask the file `path` wherever it appears from now on, and the folder it's in.
    * For paths as they come into the app (a file panel's answer, a
    * remembered setting): one that then fails to open is never in the state,
    * but it is in the error that says so.
@@ -141,13 +172,15 @@ export class PathMasker {
     // A top-level folder ("/tmp", "C:\\Users") is in too many paths to be one.
     const deep = dir !== null && dir.split(/[\\/]/).filter(Boolean).length >= 2;
     let added = false;
-    for (const known of deep ? [path, dir] : [path]) {
-      if (this.known.includes(known)) continue;
-      this.known.push(known);
+    const found: KnownPath[] = [{ path, folder: false }];
+    if (deep) found.push({ path: dir, folder: true });
+    for (const one of found) {
+      if (this.known.some((known) => known.path === one.path)) continue;
+      this.known.push(one);
       added = true;
     }
     if (added) {
-      this.known.sort((a, b) => b.length - a.length);
+      this.known.sort((a, b) => b.path.length - a.path.length);
       // What was masked without knowing these may have missed them.
       this.masked = new WeakMap();
     }
@@ -170,7 +203,7 @@ export class PathMasker {
   }
 
   private copy(value: unknown): unknown {
-    if (typeof value === "string") return maskPaths(value, this.known);
+    if (typeof value === "string") return maskText(value, this.known);
     if (typeof value !== "object" || value === null) return value;
     const array = Array.isArray(value);
     // Typed arrays, Maps and the like hold no text of ours.
