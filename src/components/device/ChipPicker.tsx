@@ -50,6 +50,9 @@ export interface ChipPickerProps {
   grip?: ReactNode;
 }
 
+const SPEED_HINT =
+  "Higher is quicker. Go lower if a read or verify comes back wrong, or the chip is on a clip or long wires.";
+
 const AUTO_HINT =
   "For a 25-series SPI flash: reads the chip's ID and lists the parts that answer with it.";
 
@@ -151,7 +154,7 @@ export const ChipPicker = memo(function ChipPicker({
         </div>
       </div>
 
-      <label htmlFor={inputId}>Search the {list} chip list</label>
+      <label className="chip-search-label" htmlFor={inputId}>Search the {list} chip list</label>
       <input
         id={inputId}
         className="chip-search"
@@ -224,7 +227,7 @@ export const ChipPicker = memo(function ChipPicker({
           <option value={16}>16 pins</option>
         </select>
       </div>
-      {!auto && <p className="hint">{AUTO_HINT}</p>}
+      {!auto && <p className="hint hint-extra">{AUTO_HINT}</p>}
       {auto && (
         <AutoResult
           auto={auto}
@@ -283,6 +286,7 @@ export const ChipPicker = memo(function ChipPicker({
                 value={spiSpeed}
                 disabled={busy}
                 aria-describedby={`${speedId}-hint`}
+                title={SPEED_HINT}
                 onChange={(event) => onSpiSpeed(event.target.value as SpiSpeed)}
               >
                 {SPI_SPEEDS.map((speed) => (
@@ -291,9 +295,8 @@ export const ChipPicker = memo(function ChipPicker({
                   </option>
                 ))}
               </select>
-              <p id={`${speedId}-hint`} className="hint">
-                Higher is quicker. Go lower if a read or verify comes back wrong, or the chip is
-                on a clip or long wires.
+              <p id={`${speedId}-hint`} className="hint hint-extra">
+                {SPEED_HINT}
               </p>
             </div>
           )}
@@ -372,7 +375,7 @@ function ChipDetails({ info, programmer }: { info: ChipInfo; programmer: Program
   return (
     <>
       <dl className="chip-facts">
-        <div>
+        <div className="chip-fact-extra">
           <dt>Package</dt>
           <dd>{info.package ?? "Not in the name (usually the DIP part)"}</dd>
         </div>
@@ -399,10 +402,10 @@ function ChipDetails({ info, programmer }: { info: ChipInfo; programmer: Program
         {info.icsp && (
           <div>
             <dt>In-circuit</dt>
-            <dd>Can be programmed in-circuit ({info.icsp} in Xgpro's files shows the wiring).</dd>
+            <dd>Yes. {info.icsp} in Xgpro's files shows the wiring.</dd>
           </div>
         )}
-        <div>
+        <div className="chip-fact-extra">
           <dt>Programmers</dt>
           <dd>
             {info.available_on.length > 0

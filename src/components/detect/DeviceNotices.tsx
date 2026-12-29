@@ -26,6 +26,7 @@ export function DeviceNotices({ device, algorithms = null }: DeviceNoticesProps)
           className={`device-notice device-notice-${notice.severity}`}
           // A warning is announced; a note isn't worth interrupting for.
           role={notice.severity === "warning" ? "alert" : undefined}
+          title={notice.detail}
         >
           <h3>
             <span className="device-notice-tag">

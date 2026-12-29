@@ -926,3 +926,217 @@
 .dialog-buttons button {
   padding: 0.45em 1em;
 }
+
+/* --- compact ---------------------------------------------------------- */
+
+/* A short bench: a window on a 1080p stream at 125% text has about 630px
+   for all of this. The text keeps its size; the space around it goes, rows
+   that can share a line do, and hints that only explain a control are left
+   to its tooltip. The chip's package is in its name, and which programmers
+   know it only matters when this one doesn't, which is a warning. Anything that says what's happening stays. */
+@container bench (max-height: 50rem) {
+  .device-screen,
+  .device-side,
+  .device-main {
+    gap: 0.5rem;
+  }
+
+  .device-screen {
+    padding: 0.5rem;
+  }
+
+  /* Room for all sixteen characters of the hex view's text column. */
+  @container bench (min-width: 56rem) {
+    .device-screen {
+      grid-template-columns: minmax(17rem, 21rem) minmax(0, 1fr);
+    }
+  }
+
+  .panel {
+    padding: 0.45rem 0.6rem;
+  }
+
+  .panel p {
+    margin-top: 0.2rem;
+  }
+
+  .hint-extra,
+  .chip-facts > .chip-fact-extra,
+  .chip .chip-search-label,
+  .hexedit-clean,
+  .chip-search-status:empty,
+  .buffer-size.hint {
+    display: none;
+  }
+
+  /* Every control one height, whatever the platform pads a select with. */
+  .device-screen button:not(.panel-grip, .button-quiet, .inspect-offset, .inspect-save-button),
+  .device-screen input:not([type="checkbox"]),
+  .device-screen select {
+    height: 1.75em;
+    padding-block: 0;
+  }
+
+  /* --- side column --- */
+
+  .programmer-model,
+  .programmer-algorithms,
+  .chip-auto-bar,
+  .chip-recent,
+  .chip-speed,
+  .chip-auto,
+  .programmer .device-notices {
+    margin-top: 0.35rem;
+  }
+
+  .programmer .device-notice {
+    padding: 0.2rem 0.6rem;
+  }
+
+  .device-notice h3 {
+    margin: 0;
+    font-size: 1em;
+  }
+
+  /* A note's heading says it; a warning's detail says what to do. */
+  .device-notice-info p {
+    display: none;
+  }
+
+  .programmer-algorithms {
+    gap: 0.2rem;
+  }
+
+  .chip-recent {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+
+  .chip-recent ul {
+    margin: 0;
+  }
+
+  .chip-details {
+    margin-top: 0.4rem;
+    padding-top: 0.4rem;
+  }
+
+  .chip-facts {
+    margin-top: 0.2rem;
+  }
+
+  .chip-facts > div {
+    grid-template-columns: 4.5rem minmax(0, 1fr);
+    padding: 0;
+    line-height: 1.35;
+  }
+
+  .device-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.15rem 0.5rem;
+    line-height: 1.3;
+  }
+
+  /* Appearance and Text size share the first line, the theme buttons the next. */
+  .device-footer .appearance {
+    display: contents;
+  }
+
+  .device-footer .appearance-choice {
+    order: -1;
+  }
+
+  .device-footer .appearance-choice {
+    gap: 0.3rem;
+  }
+
+  .device-footer .appearance-choice select {
+    max-width: 6rem;
+    padding-inline: 0.4em;
+  }
+
+  .device-footer .app-licences {
+    margin-left: 0;
+  }
+
+  .device-footer select {
+    height: 1.6em;
+  }
+
+  /* --- main column --- */
+
+  .ops-buttons {
+    gap: 0.35rem;
+  }
+
+  .ops-buttons button {
+    min-width: 0;
+    padding-inline: 0.8em;
+  }
+
+  .ops-progress,
+  .outcome {
+    margin-top: 0.35rem;
+  }
+
+  .outcome {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.75rem;
+    padding: 0.25rem 0.6rem;
+  }
+
+  .outcome p,
+  .outcome button {
+    margin-top: 0;
+  }
+
+  /* Room for all its rows: any less and its last ones slide under the panel
+     below. */
+  .buffer {
+    flex-basis: 22.5rem;
+  }
+
+  .buffer .hexedit {
+    gap: 0.35em;
+    margin-top: 0.35rem;
+  }
+
+  .hexedit-toolbar {
+    gap: 0.35em 0.8em;
+  }
+
+  .hexedit-group {
+    gap: 0.3em;
+  }
+
+  .hexedit-input {
+    width: 13ch;
+  }
+
+  .hexedit-narrow {
+    width: 10ch;
+  }
+
+  .hexedit-tiny {
+    width: 5ch;
+  }
+
+  .log-lines {
+    margin-top: 0.3rem;
+    padding-block: 0.2rem;
+  }
+
+  .log-resize {
+    top: calc(-0.5rem - 1px);
+    height: 0.5rem;
+  }
+
+  .log-resize[data-edge="bottom"] {
+    bottom: calc(-0.5rem - 1px);
+  }
+}

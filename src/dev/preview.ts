@@ -90,7 +90,12 @@ function programmer(params: URLSearchParams, which = "programmer"): DeviceInfo |
     chip: null,
     firmware_status: old ? "out_of_date" : null,
     firmware_expected: old ? "01.1.32" : null,
-    support_warning: name === "T48" ? "T48 support is not yet complete!" : null,
+    support_warning:
+      name === "T48"
+        ? "T48 support is not yet complete!"
+        : name === "T76"
+          ? "T76 support is experimental!"
+          : null,
   };
 }
 
