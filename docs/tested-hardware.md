@@ -1,9 +1,9 @@
 # Tested hardware
 
 What burnwright has done to real chips on real programmers, and who checked.
-Every row comes from a
-[hardware test report](https://github.com/IamMrCupp/burnwright/issues/new?template=hardware-test.yml)
-and links to it. How to run a test is in
+Every row links to a
+[hardware test report](https://github.com/IamMrCupp/burnwright/issues/new?template=hardware-test.yml),
+or to the pull request it was tested for. How to run a test is in
 [testing-on-hardware.md](testing-on-hardware.md).
 
 Not being listed doesn't mean it doesn't work. minipro supports thousands of
@@ -18,9 +18,9 @@ operation that checked out. A dash means nobody's reported either way.
 |---|---|---|---|
 | TL866A / TL866CS | - | - | - |
 | TL866II+ | - | - | - |
-| T48 | - | - | - |
+| T48 | - | Works | - |
 | T56 | - | - | - |
-| T76 | - | - | - |
+| T76 | - | Works | - |
 
 ## Chips
 
@@ -29,8 +29,22 @@ tool read back what burnwright wrote. A dash means it wasn't tried.
 
 | Chip | Programmer | OS | burnwright | Read | Write | Report | Tested by |
 |---|---|---|---|---|---|---|---|
+| W25Q128JV@SOIC8 | T48, firmware 00.1.35 | Ubuntu 26.04 | 0.27.0 | Yes | Yes | [#224](https://github.com/IamMrCupp/burnwright/pull/224) | @IamMrCupp |
+| W25Q128JV@SOIC8 | T76, firmware 00.1.17 | Ubuntu 26.04 | Test build before 0.28.0 | Yes | Yes | [#226](https://github.com/IamMrCupp/burnwright/pull/226) | @IamMrCupp |
 
-No reports yet. Yours could be the first row.
+Both used the same chip in a SOIC-8 adapter, and both were erased and written
+from burnwright's own window. Three things to know about them:
+
+- **The other tool was minipro on the command line**, not Xgpro. So they prove
+  burnwright's part, and nobody's checked minipro's against Xgpro yet.
+- **0.28.0 itself has only read and verified**, on both. It hasn't erased or
+  written a chip.
+- **The T48 wrote at 3 MHz**, which is what 0.27.0 used. The 7.5 MHz that 0.28.0
+  defaults to has erased and written the same chip, but through the bundled
+  minipro on the command line. [#224](https://github.com/IamMrCupp/burnwright/pull/224) has those runs.
+
+On macOS, a T48 and a T76 have been found and identified, but only with an
+empty socket. Your chip could be the next row.
 
 ## Adding a row
 

@@ -11,6 +11,8 @@ recognised.
 It follows the **Programmer** bench. A Laptop EC backup goes straight to a file;
 open that file on the Programmer bench to inspect it.
 
+![Inspect on the preview's made-up image: the entropy strip, three formats and the strings](images/inspect.png)
+
 ## Using it
 
 Get something into the buffer — read a chip or **Open…** a file — then

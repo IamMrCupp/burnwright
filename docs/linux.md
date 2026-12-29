@@ -23,7 +23,7 @@ Between them they cover:
 |---|---|---|
 | TL866A, TL866CS | `04d8:e11c` | `60-burnwright-minipro.rules` |
 | TL866II+, T48, T56 | `a466:0a53` | `60-burnwright-minipro.rules` |
-| T76 | `a466:1a86` (untested) | `60-burnwright-minipro.rules` |
+| T76 | `a466:1a86` | `60-burnwright-minipro.rules` |
 | CH341A, SPI/I2C mode | `1a86:5512` (untested) | `60-burnwright-flashrom.rules` |
 
 Both grant access two ways:
@@ -41,7 +41,7 @@ Both grant access two ways:
 It's based on upstream minipro's `udev/60-minipro.rules` and
 `61-minipro-{uaccess,plugdev}.rules`, merged into one file. minipro 0.7.4's
 rules don't list the T76, so burnwright adds it in its own file rather than
-patching `vendor/minipro`. Nobody's tried it on a real T76 yet.
+patching `vendor/minipro`. A T48 and a T76 both work through it on Ubuntu 26.04.
 
 The file is named `60-burnwright-minipro.rules` so it can sit next to a distro
 `minipro` package's `60-minipro.rules` without either overwriting the other.
