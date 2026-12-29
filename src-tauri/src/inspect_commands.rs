@@ -75,16 +75,29 @@ impl From<ScanError> for CommandError {
     }
 }
 
-fn invalid_input(message: &str) -> CommandError {
+pub(crate) fn invalid_input(message: &str) -> CommandError {
     EngineError::InvalidInput(message.into()).into()
 }
 
-/// The operation id and the dump out of an `inspect_buffer` request.
-///
-/// The dump is the body. Where the webview can post one to the app it
+/// The dump `command` was sent, which is the request's body. Where the webview can post one to the app it
 /// arrives as raw bytes. Where it can't, Tauri falls back to passing the
 /// call as a JSON message, and the same bytes arrive as an array of
 /// numbers; both are the dump.
+pub(crate) fn request_bytes(request: &Request<'_>, command: &str) -> CommandResult<Vec<u8>> {
+    let data = match request.body() {
+        InvokeBody::Raw(bytes) => bytes.clone(),
+        InvokeBody::Json(value) => Vec::<u8>::deserialize(value)
+            .map_err(|_| invalid_input(&format!("{command} takes the dump as bytes")))?,
+    };
+    if data.len() > engine::image::MAX_IMAGE_SIZE {
+        return Err(invalid_input(
+            "the dump is bigger than any image burnwright opens",
+        ));
+    }
+    Ok(data)
+}
+
+/// The operation id and the dump out of an `inspect_buffer` request.
 fn scan_request(request: &Request<'_>) -> CommandResult<(String, Vec<u8>)> {
     let op_id = request
         .headers()
@@ -93,17 +106,7 @@ fn scan_request(request: &Request<'_>) -> CommandResult<(String, Vec<u8>)> {
         .filter(|id| !id.is_empty())
         .ok_or_else(|| invalid_input("inspect_buffer needs an operation id in its header"))?
         .to_string();
-    let data = match request.body() {
-        InvokeBody::Raw(bytes) => bytes.clone(),
-        InvokeBody::Json(value) => Vec::<u8>::deserialize(value)
-            .map_err(|_| invalid_input("inspect_buffer takes the dump as bytes"))?,
-    };
-    if data.len() > engine::image::MAX_IMAGE_SIZE {
-        return Err(invalid_input(
-            "the dump is bigger than any image burnwright opens",
-        ));
-    }
-    Ok((op_id, data))
+    Ok((op_id, request_bytes(request, "inspect_buffer")?))
 }
 
 /// Scan `data` as operation `op_id`, off the async runtime's own threads.

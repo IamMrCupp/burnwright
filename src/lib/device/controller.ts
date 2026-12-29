@@ -97,6 +97,7 @@ export type DeviceEngine = Pick<
   | "loadImage"
   | "saveImage"
   | "inspectBuffer"
+  | "hashBuffer"
 >;
 
 /** The system's open and save panels. Each resolves to a path, or `null` when the user backs out. */
@@ -1227,6 +1228,9 @@ export class DeviceController {
   closeInspect = (): void => {
     this.dispatch({ type: "inspect_closed" });
   };
+
+  /** The SHA-256 of `bytes`, for the buffer panel to show. Touches no chip. */
+  hashBuffer = (bytes: Uint8Array): Promise<string> => this.engine.hashBuffer(bytes);
 
   clearLog = (): void => {
     this.dispatch({ type: "log_cleared" });

@@ -3,6 +3,7 @@ import { isSizeMismatch, sizeCheckText, type SizeCheck } from "../../lib/device/
 import { fileName, formatByteCount } from "../../lib/device/format";
 import type { BufferState, DiffState, InspectState, Unsaved } from "../../lib/device/state";
 import { HexDiffView, HexEditor, type EditorMemory, type HexEditorHandle } from "../hexview";
+import { BufferHash } from "./BufferHash";
 import { InspectPanel } from "./InspectPanel";
 
 export interface BufferPanelProps {
@@ -32,6 +33,8 @@ export interface BufferPanelProps {
   onSaveAs: () => void;
   onEdit: (bytes: Uint8Array, edited: boolean) => void;
   onCloseDiff: () => void;
+  /** Work out the SHA-256 of the buffer's bytes. */
+  onHash: (bytes: Uint8Array) => Promise<string>;
   onInspect: () => void;
   onCancelInspect: () => void;
   onCloseInspect: () => void;
@@ -68,6 +71,7 @@ export const BufferPanel = memo(function BufferPanel({
   onSaveAs,
   onEdit,
   onCloseDiff,
+  onHash,
   onInspect,
   onCancelInspect,
   onCloseInspect,
@@ -142,6 +146,7 @@ export const BufferPanel = memo(function BufferPanel({
                 </span>
               )}
             </p>
+            <BufferHash bytes={buffer.bytes} onHash={onHash} />
             {sizeLine && (
               <p
                 className={

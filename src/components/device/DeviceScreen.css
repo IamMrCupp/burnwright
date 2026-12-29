@@ -576,6 +576,24 @@
   font-weight: 600;
 }
 
+.buffer-hash {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+}
+
+.buffer-hash-label {
+  font-weight: 600;
+}
+
+.buffer-hash code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .buffer-empty {
   flex: 1 1 auto;
   display: flex;

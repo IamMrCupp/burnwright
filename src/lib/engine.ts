@@ -960,6 +960,11 @@ export const engine = {
    * and `cancelled` once `signal` is aborted.
    */
   inspectBuffer,
+  /**
+   * The SHA-256 of `data` as 64 lowercase hex digits, the same as
+   * `shasum -a 256` gives for a file holding those bytes.
+   */
+  hashBuffer: (data: Uint8Array): Promise<string> => invoke("hash_buffer", data),
 };
 
 /** The command surface, for code that takes an engine instead of importing this one. */
