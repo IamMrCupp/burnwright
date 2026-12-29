@@ -107,7 +107,8 @@ long wires, go slower. Writes at 15 and 30 MHz haven't been tried.
 ## More than one programmer
 
 With two plugged in, **Use the** in the Programmer panel picks between them, and
-burnwright remembers. The erase and write questions name the programmer too.
+burnwright remembers. The chip you picked comes along if the other programmer
+knows it. The erase and write questions name the programmer too.
 
 <img src="images/picker.png" width="330" alt="The Programmer panel with two plugged in, and a menu to pick the T48 or the T76">
 

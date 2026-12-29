@@ -149,8 +149,8 @@ export class DeviceController {
   private programmerPick: string | null;
   /** Counts the user's picks, clears and Auto runs: a restore that sees it move steps aside. */
   private chipChoices = 0;
-  /** The programmer whose list the selected chip was picked from. */
-  private selectedOn: Programmer | null = null;
+  /** The programmers the selected chip is remembered for: picked on, or carried over to. */
+  private rememberedOn = new Set<Programmer>();
   /** A failed lookup of the remembered chip is mentioned once a run. */
   private chipRestoreNoted = false;
   /** Whether the remembered file is marked as having edits that aren't in it. */
@@ -299,7 +299,27 @@ export class DeviceController {
     this.pending = [];
     const { query, selected } = this.state.chip;
     if (query.trim() !== "") this.search(query);
-    if (selected) void this.lookUp(now, selected.name, true);
+    if (selected) void this.carryOver(now, selected);
+  }
+
+  /**
+   * Look the selected chip up on the programmer that's in use now, and
+   * remember it there as if it had been picked there. Only once minipro says
+   * it's in that list, and only if it's still what's on screen.
+   */
+  private async carryOver(programmer: Programmer, chip: ChipRef): Promise<void> {
+    await this.lookUp(programmer, chip.name, true);
+    if (
+      this.state.chip.lookups[lookupKey(programmer, chip.name)]?.status !== "ready" ||
+      this.state.chip.selected !== chip ||
+      activeProgrammer(this.state) !== programmer
+    ) {
+      return;
+    }
+    this.dispatch({ type: "chip_carried_over", chip, programmer });
+    this.recent?.save(this.state.chip.recent);
+    this.rememberedOn.add(programmer);
+    this.settings?.saveLastChip(programmer, chip);
   }
 
   // --- algorithm file --------------------------------------------------
@@ -487,7 +507,7 @@ export class DeviceController {
     });
     this.recent?.save(this.state.chip.recent);
     this.chipChoices++;
-    this.selectedOn = programmer;
+    this.rememberedOn = new Set([programmer]);
     this.settings?.saveLastChip(programmer, chip);
     void this.lookUp(programmer, chip.name, true);
   };
@@ -541,7 +561,7 @@ export class DeviceController {
     ) {
       return;
     }
-    this.selectedOn = programmer;
+    this.rememberedOn = new Set([programmer]);
     this.dispatch({ type: "chip_selected", chip: remembered, programmer });
     this.dispatch({
       type: "lookup",
@@ -600,10 +620,9 @@ export class DeviceController {
     if (this.state.running) return;
     this.dispatch({ type: "chip_cleared" });
     this.chipChoices++;
-    // Forget it on the list it was picked from, which needn't be the one
-    // in use now.
-    this.settings?.saveLastChip(this.selectedOn ?? activeProgrammer(this.state), null);
-    this.selectedOn = null;
+    // Forget it everywhere it was remembered, not only on the list in use now.
+    for (const programmer of this.rememberedOn) this.settings?.saveLastChip(programmer, null);
+    this.rememberedOn.clear();
   };
 
   // --- buffer ----------------------------------------------------------

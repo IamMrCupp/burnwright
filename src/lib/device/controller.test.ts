@@ -386,6 +386,58 @@ describe("more than one programmer", () => {
     expect(next.state().programmer.device?.programmer).toBe("T76");
   });
 
+  it("remembers a chip carried over to the other programmer", async () => {
+    const storage = memory();
+    const first = setup({ alsoPlugged: [T76] }, settingsStore(storage));
+    await first.ready("FLASH32@SOIC8");
+    await first.controller.pickProgrammer(T76_USB);
+    await soon(() =>
+      expect(settingsStore(storage).loadLastChip("t76")?.name).toBe("FLASH32@SOIC8"),
+    );
+    expect(first.state().chip.recent.map((r) => r.programmer)).toEqual(["t76", "t48"]);
+
+    const next = setup({ alsoPlugged: [T76] }, settingsStore(storage));
+    await next.controller.detect();
+    expect(next.state().programmer.device?.programmer).toBe("T76");
+    expect(next.state().chip.selected?.name).toBe("FLASH32@SOIC8");
+
+    // Cleared, it's gone from both: it was one choice.
+    first.controller.clearChip();
+    expect(settingsStore(storage).loadLastChip("t76")).toBeNull();
+    expect(settingsStore(storage).loadLastChip("t48")).toBeNull();
+  });
+
+  it("doesn't remember a carried-over chip the other programmer hasn't got", async () => {
+    const storage = memory();
+    settingsStore(storage).saveLastChip("t76", { name: "EEPROM16", package: null });
+    const { controller, fake, state, ready } = setup({ alsoPlugged: [T76] }, settingsStore(storage));
+    await ready("FLASH32@SOIC8");
+    vi.spyOn(fake, "chipInfo").mockRejectedValue({ kind: "unknown_chip", message: "unknown chip" });
+    await controller.pickProgrammer(T76_USB);
+    await soon(() => expect(selectedLookup(state())?.status).toBe("error"));
+    expect(settingsStore(storage).loadLastChip("t76")?.name).toBe("EEPROM16");
+    expect(settingsStore(storage).loadLastChip("t48")?.name).toBe("FLASH32@SOIC8");
+    expect(state().chip.recent.map((r) => r.programmer)).toEqual(["t48"]);
+  });
+
+  it("doesn't remember a carried-over chip that was cleared before the lookup answered", async () => {
+    const storage = memory();
+    const { controller, fake, ready } = setup({ alsoPlugged: [T76] }, settingsStore(storage));
+    await ready("FLASH32@SOIC8");
+    const original = fake.chipInfo.bind(fake);
+    let answer = () => {};
+    fake.chipInfo = (programmer, name) =>
+      new Promise((resolve, reject) => {
+        answer = () => void original(programmer, name).then(resolve, reject);
+      });
+    await controller.pickProgrammer(T76_USB);
+    controller.clearChip();
+    answer();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(settingsStore(storage).loadLastChip("t76")).toBeNull();
+    expect(settingsStore(storage).loadLastChip("t48")).toBeNull();
+  });
+
   it("goes back to the one that's there when the picked one is gone", async () => {
     const { controller, fake, state } = setup({ alsoPlugged: [T76] });
     await controller.detect();
