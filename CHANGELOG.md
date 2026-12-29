@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.0](https://github.com/IamMrCupp/burnwright/compare/v0.30.0...v0.31.0) (2026-12-29)
+
+
+### Features
+
+* **buffer:** show the buffer's SHA-256 with a copy button ([#243](https://github.com/IamMrCupp/burnwright/issues/243)) ([01bd4af](https://github.com/IamMrCupp/burnwright/commit/01bd4af86df39395125e6466e5bc3b82aad0baab))
+
 ## [0.30.0](https://github.com/IamMrCupp/burnwright/compare/v0.29.0...v0.30.0) (2026-12-29)
 
 
