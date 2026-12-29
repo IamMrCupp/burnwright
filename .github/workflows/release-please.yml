@@ -155,7 +155,7 @@ jobs:
       # .app, then signs the .dmg. It picks all that up from the environment
       # the step above exported.
       - name: Build & upload
-        uses: tauri-apps/tauri-action@v1.0.0
+        uses: tauri-apps/tauri-action@v1.0.1
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
