@@ -1303,7 +1303,7 @@ describe("moving the panels", () => {
   });
 });
 
-describe("with file paths hidden", () => {
+describe("with private details hidden", () => {
   const SECRET = "/home/me/customers/Jane Doe/bios dump.bin";
   const ALGORITHMS = "/home/me/xgecu/algorithm.xml";
 
@@ -1314,7 +1314,7 @@ describe("with file paths hidden", () => {
   }
 
   function expectNoPaths() {
-    for (const secret of ["/home", "Jane", "Doe", "customers", "xgecu", "bios dump", "/tmp", "/usr"]) {
+    for (const secret of ["/home", "Jane", "Doe", "customers", "xgecu", "/tmp", "/usr"]) {
       expect(shown(), secret).not.toContain(secret);
     }
   }
@@ -1345,9 +1345,9 @@ describe("with file paths hidden", () => {
     await outcome("Verify passed");
 
     const buffer = screen.getByRole("region", { name: "Buffer" });
-    expect(within(buffer).getByText("[hidden].bin")).toHaveAttribute("title", "[hidden].bin");
+    expect(within(buffer).getByText("bios dump.bin")).toHaveAttribute("title", "bios dump.bin");
     const log = screen.getByRole("log");
-    expect(within(log).getByText("Opened [hidden].bin: 32 bytes.")).toBeInTheDocument();
+    expect(within(log).getByText("Opened bios dump.bin: 32 bytes.")).toBeInTheDocument();
     expectNoPaths();
     // The chip, the operation and its output are all still there.
     expect(within(log).getByText(/^\$ minipro -p FLASH32@SOIC8/)).toBeInTheDocument();
@@ -1368,7 +1368,7 @@ describe("with file paths hidden", () => {
     await outcome("Read FLASH32@SOIC8");
     dialogs.save.mockResolvedValue("/home/me/customers/Jane Doe/read back.bin");
     click("Save as…");
-    await within(screen.getByRole("log")).findByText("Saved 32 bytes to [hidden].bin.");
+    await within(screen.getByRole("log")).findByText("Saved 32 bytes to read back.bin.");
     expectNoPaths();
 
     dialogs.open.mockResolvedValue("/home/me/customers/Jane Doe/missing.bin");
@@ -1394,11 +1394,10 @@ describe("with file paths hidden", () => {
     const alert = await within(bar).findByRole("alert");
     // The file's own name is no secret; where minipro looks for it is.
     expect(alert).toHaveTextContent("XGecu's algorithm.xml");
-    expect(alert).toHaveTextContent("[hidden].xml");
     expectNoPaths();
 
     click("Choose file…");
-    expect(await within(bar).findByText("[hidden].xml (chosen here)")).toBeInTheDocument();
+    expect(await within(bar).findByText("algorithm.xml (chosen here)")).toBeInTheDocument();
     expectNoPaths();
   });
 
@@ -1459,7 +1458,7 @@ describe("with file paths hidden", () => {
     fireEvent.click(await within(panel).findByRole("button", { name: /^Save the uimage/ }));
     expect(
       await within(screen.getByRole("log")).findByText(
-        "Saved 64 bytes from 0x00000000 (uimage) to [hidden].bin.",
+        "Saved 64 bytes from 0x00000000 (uimage) to header.bin.",
       ),
     ).toBeInTheDocument();
     expectNoPaths();

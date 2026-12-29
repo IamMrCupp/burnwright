@@ -59,7 +59,7 @@ export const StringsList = memo(function StringsList({
       <div className="strings">
         <h3>Strings</h3>
         <p className="hint" role="status">
-          {count}, covered while &ldquo;Hide file paths in this
+          {count}, covered while &ldquo;Hide private details in this
           window&rdquo; is on. Text out of a chip can be a Wi-Fi key or a password, and
           nothing here can tell which.
         </p>

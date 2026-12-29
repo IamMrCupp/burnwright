@@ -1,45 +1,45 @@
 import { describe, expect, it } from "vitest";
-import { HIDDEN, maskPaths, PathMasker } from "./mask";
+import { HIDDEN, maskText, PathMasker } from "./mask";
 
-describe("maskPaths", () => {
-  it("hides a path and keeps its extension", () => {
-    expect(maskPaths("Opened /home/me/customers/jane-doe/bios.bin: 16 bytes.")).toBe(
-      "Opened [hidden].bin: 16 bytes.",
+describe("maskText", () => {
+  it("cuts a file's path down to its name, and hides a folder", () => {
+    expect(maskText("Opened /home/me/customers/jane-doe/bios.bin: 16 bytes.")).toBe(
+      "Opened bios.bin: 16 bytes.",
     );
-    expect(maskPaths("Saved 16 bytes to /home/me/dump.hex.")).toBe(
-      "Saved 16 bytes to [hidden].hex.",
+    expect(maskText("Saved 16 bytes to /home/me/dump.hex.")).toBe(
+      "Saved 16 bytes to dump.hex.",
     );
-    expect(maskPaths("~/dumps/x.bin")).toBe("[hidden].bin");
-    expect(maskPaths("/home/me/dumps/")).toBe(HIDDEN);
-    expect(maskPaths("/usr/local/bin/flashrom")).toBe(HIDDEN);
+    expect(maskText("~/dumps/x.bin")).toBe("x.bin");
+    expect(maskText("/home/me/dumps/")).toBe(HIDDEN);
+    expect(maskText("/usr/local/bin/flashrom")).toBe(HIDDEN);
   });
 
   it("hides every path in a command line", () => {
     expect(
-      maskPaths(
+      maskText(
         "minipro -p W25Q32BV@SOIC8 --algorithms=/home/me/xgecu/algorithm.xml -w /tmp/bw-1/image.bin",
       ),
-    ).toBe("minipro -p W25Q32BV@SOIC8 --algorithms=[hidden].xml -w [hidden].bin");
+    ).toBe("minipro -p W25Q32BV@SOIC8 --algorithms=algorithm.xml -w image.bin");
     expect(
-      maskPaths("/opt/homebrew/bin/flashrom -p ch341a_spi -c 'KB9012 (EDI)' -r /tmp/read.bin"),
-    ).toBe("[hidden] -p ch341a_spi -c 'KB9012 (EDI)' -r [hidden].bin");
+      maskText("/opt/homebrew/bin/flashrom -p ch341a_spi -c 'KB9012 (EDI)' -r /tmp/read.bin"),
+    ).toBe("[hidden] -p ch341a_spi -c 'KB9012 (EDI)' -r read.bin");
   });
 
   it("hides Windows paths", () => {
-    expect(maskPaths("Opened C:\\Users\\me\\Jane Doe\\bios.bin")).toBe(
+    expect(maskText("Opened C:\\Users\\me\\Jane Doe\\bios.bin")).toBe(
       "Opened [hidden] Doe\\bios.bin",
     );
-    expect(maskPaths("Opened C:\\Users\\me\\dumps\\bios.bin: 4 bytes")).toBe(
-      "Opened [hidden].bin: 4 bytes",
+    expect(maskText("Opened C:\\Users\\me\\dumps\\bios.bin: 4 bytes")).toBe(
+      "Opened bios.bin: 4 bytes",
     );
-    expect(maskPaths("\\\\nas\\dumps\\bios.bin")).toBe("[hidden].bin");
+    expect(maskText("\\\\nas\\dumps\\bios.bin")).toBe("bios.bin");
   });
 
   it("leaves the punctuation after a path where it was", () => {
-    expect(maskPaths("(remembered from /home/me/a.xml): no such file")).toBe(
-      "(remembered from [hidden].xml): no such file",
+    expect(maskText("(remembered from /home/me/a.xml): no such file")).toBe(
+      "(remembered from a.xml): no such file",
     );
-    expect(maskPaths('"/home/me/a.bin" is empty')).toBe('"[hidden].bin" is empty');
+    expect(maskText('"/home/me/a.bin" is empty')).toBe('"a.bin" is empty');
   });
 
   it("leaves what isn't a path alone", () => {
@@ -57,35 +57,64 @@ describe("maskPaths", () => {
       "W25Q32BV@SOIC8: 50%",
       "9f2c7d0e5a1b4c6d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d",
     ]) {
-      expect(maskPaths(text), text).toBe(text);
+      expect(maskText(text), text).toBe(text);
     }
   });
 
   it("hides a known path whole, spaces and all", () => {
     const path = "/Users/me/Jane Doe MacBook/bios dump.bin";
     // On its own, nothing marks where a path with a space in it ends.
-    expect(maskPaths(`Opened ${path}: 16 bytes.`)).toContain("Doe");
-    expect(maskPaths(`Opened ${path}: 16 bytes.`, [path])).toBe("Opened [hidden].bin: 16 bytes.");
+    expect(maskText(`Opened ${path}: 16 bytes.`)).toContain("Doe");
+    expect(maskText(`Opened ${path}: 16 bytes.`, [{ path, folder: false }])).toBe(
+      "Opened bios dump.bin: 16 bytes.",
+    );
   });
 
   it("hides a path inside a known folder as one path, not the folder and then the rest", () => {
     const folder = "/Users/me/Library/Application Support/burnwright";
     expect(
-      maskPaths(
+      maskText(
         `${folder}/minipro/bin/minipro -p X --infoic ${folder}/minipro/share/infoic.xml -r ${folder}/a.bin`,
-        [folder],
+        [{ path: folder, folder: true }],
       ),
-    ).toBe("[hidden] -p X --infoic [hidden].xml -r [hidden].bin");
+    ).toBe("[hidden] -p X --infoic infoic.xml -r a.bin");
   });
 
   it("keeps the punctuation after a known path, and runs on past one that ends mid-name", () => {
-    const folder = "/Users/me/Jane Doe MacBook";
-    expect(maskPaths(`Saved to ${folder}/other.bin.`, [folder])).toBe("Saved to [hidden].bin.");
-    expect(maskPaths(`(in ${folder})`, [folder])).toBe("(in [hidden])");
+    const path = "/Users/me/Jane Doe MacBook";
+    const folder = { path, folder: true };
+    expect(maskText(`Saved to ${path}/other.bin.`, [folder])).toBe("Saved to other.bin.");
+    expect(maskText(`(in ${path})`, [folder])).toBe("(in [hidden])");
     const file = "/Users/me/dumps/bios.bin";
-    expect(maskPaths(`Kept ${file}.bak, then ${file}: done`, [file])).toBe(
-      "Kept [hidden].bak, then [hidden].bin: done",
+    expect(maskText(`Kept ${file}.bak, then ${file}: done`, [{ path: file, folder: false }])).toBe(
+      "Kept bios.bin.bak, then bios.bin: done",
     );
+  });
+
+  it("doesn't take a folder with a dot in it for a file", () => {
+    for (const home of ["/home/jane.doe", "/Users/jane.doe", "C:\\Users\\jane.doe"]) {
+      expect(maskText(`Looked in ${home}`), home).toBe("Looked in [hidden]");
+    }
+    const folder = { path: "/srv/clients/Jane.Doe", folder: true };
+    expect(maskText("In /srv/clients/Jane.Doe: x", [folder])).toBe("In [hidden]: x");
+    expect(maskText("In /srv/clients/Jane.Doe.old", [folder])).toBe("In [hidden]");
+  });
+
+  it("keeps the name of a file with no extension when it's known to be one", () => {
+    const path = "/home/me/Jane Doe/dump";
+    expect(maskText(`Opened ${path}: 4 bytes`, [{ path, folder: false }])).toBe(
+      "Opened dump: 4 bytes",
+    );
+  });
+
+  it("hides the programmer's device and serial codes", () => {
+    expect(maskText("Device code: 12A34567")).toBe("Device code: [hidden]");
+    expect(maskText("Serial code: ABCD EFGH1234")).toBe("Serial code: [hidden]");
+    expect(maskText("Found T48\nDevice code: 1\nSerial code: 2\nUSB speed: 480Mbps")).toBe(
+      "Found T48\nDevice code: [hidden]\nSerial code: [hidden]\nUSB speed: 480Mbps",
+    );
+    // What's worth showing about it isn't touched.
+    expect(maskText("Found T48 01.1.32 (0x120)")).toBe("Found T48 01.1.32 (0x120)");
   });
 });
 
@@ -110,16 +139,16 @@ describe("PathMasker", () => {
     };
   }
 
-  it("hides the path in every string, wherever it is", () => {
+  it("hides the folders in every string, wherever they are", () => {
     const masked = new PathMasker().mask(state());
     expect(JSON.stringify(masked)).not.toContain("Jane");
     expect(JSON.stringify(masked)).not.toContain("/Users");
     expect(JSON.stringify(masked)).not.toContain("/tmp");
-    expect(masked.buffer.path).toBe("[hidden].bin");
-    expect(masked.buffer.source.path).toBe("[hidden].bin");
+    expect(masked.buffer.path).toBe("bios dump.bin");
+    expect(masked.buffer.source.path).toBe("bios dump.bin");
     expect(masked.log.map((line) => line.text)).toEqual([
-      "Opened [hidden].bin: 3 bytes.",
-      "minipro -p X -w [hidden].bin",
+      "Opened bios dump.bin: 3 bytes.",
+      "minipro -p X -w image.bin",
       "Writing Code...",
     ]);
   });
@@ -158,7 +187,7 @@ describe("PathMasker", () => {
     // What's being typed into the search box is written back as typed.
     expect(masked.chip).toBe(real.chip);
     expect(masked.chip.query).toBe("/typed");
-    expect(masked.buffer.path).toBe("[hidden].bin");
+    expect(masked.buffer.path).toBe("bios dump.bin");
   });
 
   it("still hides an earlier file's path after the buffer has moved on", () => {
@@ -181,7 +210,7 @@ describe("PathMasker", () => {
     // The line arrives before anything holds the path.
     expect(masker.mask({ log: [line], path: null as string | null }).log[0].text).toContain("Doe");
     const masked = masker.mask({ log: [line], path: SECRET });
-    expect(masked.log[0].text).toBe("Opening [hidden].bin");
+    expect(masked.log[0].text).toBe("Opening bios dump.bin");
   });
 
   it("hides a path it was told about before the state held it, and its folder", () => {
@@ -192,11 +221,11 @@ describe("PathMasker", () => {
       log: [{ id: 1, text: "Looked in /Users/me/Jane Doe MacBook for it" }],
     };
     const masked = masker.mask(failed);
-    expect(masked.fileError).toBe("Couldn't open bios dump.bin: no such file: [hidden].bin");
+    expect(masked.fileError).toBe("Couldn't open bios dump.bin: no such file: bios dump.bin");
     expect(masked.log[0].text).toBe("Looked in [hidden] for it");
     // Another file in that folder is one path, not the folder and the rest.
     expect(masker.mask("Opened /Users/me/Jane Doe MacBook/old.bin: 4 bytes")).toBe(
-      "Opened [hidden].bin: 4 bytes",
+      "Opened old.bin: 4 bytes",
     );
     // Nothing to remember in these.
     masker.remember(null);
@@ -210,7 +239,7 @@ describe("PathMasker", () => {
       flashrom: { path: "/opt/homebrew/sbin/flashrom" },
       log: [{ id: 1, kind: "command", text: "/opt/homebrew/sbin/flashrom -p ch341a_spi -r /tmp/r.bin" }],
     };
-    expect(masker.mask(state).log[0].text).toBe("[hidden] -p ch341a_spi -r [hidden].bin");
+    expect(masker.mask(state).log[0].text).toBe("flashrom -p ch341a_spi -r r.bin");
   });
 
   it("learns whole paths from the fields that hold one", () => {
@@ -227,19 +256,19 @@ describe("PathMasker", () => {
       ],
     });
     expect(masked.log.map((line) => line.text)).toEqual([
-      "Backup saved to [hidden].bin",
-      "using [hidden].xml, not [hidden].xml",
-      "[hidden] --version",
+      "Backup saved to kb9012 1.bin",
+      "using algorithm.xml, not algorithm.xml",
+      "flashrom --version",
     ]);
-    expect(masked.backup).toEqual({ path: "[hidden].bin", sha256: "ab12" });
+    expect(masked.backup).toEqual({ path: "kb9012 1.bin", sha256: "ab12" });
   });
 
   it("takes anything", () => {
     const masker = new PathMasker();
     expect(masker.mask(null)).toBeNull();
     expect(masker.mask(7)).toBe(7);
-    expect(masker.mask("/home/me/a.bin")).toBe("[hidden].bin");
-    expect(masker.mask(["/home/me/a.bin", 1])).toEqual(["[hidden].bin", 1]);
+    expect(masker.mask("/home/me/a.bin")).toBe("a.bin");
+    expect(masker.mask(["/home/me/a.bin", 1])).toEqual(["a.bin", 1]);
     const map = new Map([["a", "/home/me/a.bin"]]);
     expect(masker.mask({ map }).map).toBe(map);
   });

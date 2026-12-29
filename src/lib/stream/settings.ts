@@ -7,8 +7,9 @@ export interface StreamSettings {
   enabled: boolean;
   port: number;
   /**
-   * Hide file paths in the app's own window, for when OBS captures it. On
-   * its own switch: it has nothing to do with whether the page is served.
+   * Hide private details (folders, the programmer's serial) in the app's own
+   * window, for when OBS captures it. Named for what it first hid; it's the
+   * stored key, so it stays. On its own switch: it has nothing to do with whether the page is served.
    */
   hidePaths: boolean;
 }

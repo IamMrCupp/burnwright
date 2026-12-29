@@ -32,7 +32,7 @@ export interface DeviceScreenProps {
   controller: DeviceController;
   /** Shown under the side column: the app's version line. */
   footer?: ReactNode;
-  /** Draw every file path as "[hidden]": the window is on a live stream. */
+  /** Hide folders and the programmer's serial: the window is on a live stream. */
   hidePaths?: boolean;
   /**
    * Holds the hex editor's edits, undo history and cursor while this screen
