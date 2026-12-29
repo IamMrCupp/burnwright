@@ -164,7 +164,7 @@ export function fakeChip(
  * parts (see `crates/engine/fixtures/minipro/chips`).
  */
 export const FAKE_CHIPS: FakeChip[] = [
-  { info: fakeChip("W25Q32BV@SOIC8", 4_194_304, { icsp: "ICP009.JPG" }), id: "0xEF4016" },
+  { info: fakeChip("W25Q32BV@SOIC8", 4_194_304, { icsp: "ICP009.JPG", available_on: ["tl866ii", "t48", "t56", "t76"] }), id: "0xEF4016" },
   { info: fakeChip("W25Q32BV", 4_194_304, { icsp: "ICP009.JPG" }), id: "0xEF4016" },
   { info: fakeChip("W25Q64BV@SOIC8", 8_388_608, { icsp: "ICP009.JPG" }), id: "0xEF4017" },
   { info: fakeChip("MX25L3206E@SOP8", 4_194_304, { icsp: "ICP009.JPG" }), id: "0xC22016" },

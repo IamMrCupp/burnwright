@@ -152,5 +152,11 @@ You can also write your own: a theme is a small JSON file of colours in a
 list. Colours only — a theme can't touch the layout. The format, every colour
 you can set and a starter file are in [themes.md](themes.md).
 
+In a short window burnwright packs itself tighter: less space around things,
+and the explanations under controls move to their tooltips. Point at a control
+to read its one. Make the window taller and they come back.
+
+![The compact layout: every panel on screen in a 1468×1080 window at 125% text](images/stream.png)
+
 Panels move, too: drag one by the dots beside its title, or focus the dots and
 use the arrow keys. The log has a handle on its top edge.

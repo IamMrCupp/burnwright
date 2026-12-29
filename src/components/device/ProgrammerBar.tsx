@@ -8,6 +8,9 @@ import {
 import { attachedLabel, type ProgrammerState } from "../../lib/device/state";
 import { DeviceNotices, ProgrammerDiagnosis } from "../detect";
 
+const ALGORITHM_HINT =
+  "Your own copy of XGecu's algorithm.xml. burnwright reads it where it is and doesn't ship, download or copy it.";
+
 export interface ProgrammerBarProps {
   programmer: ProgrammerState;
   /** An operation is running: detect and the model choice wait. */
@@ -118,6 +121,7 @@ export const ProgrammerBar = memo(function ProgrammerBar({
           <label htmlFor={pickId}>Use the</label>
           <select
             id={pickId}
+            title={`${attached.length} programmers are plugged in. Everything goes to this one.`}
             value={programmer.usb ?? undefined}
             disabled={busy || detecting}
             onChange={(event) => onPick(event.target.value)}
@@ -128,7 +132,7 @@ export const ProgrammerBar = memo(function ProgrammerBar({
               </option>
             ))}
           </select>
-          <p className="hint">
+          <p className="hint hint-extra">
             {attached.length} programmers are plugged in. Everything goes to this one.
           </p>
         </div>
@@ -170,7 +174,12 @@ export const ProgrammerBar = memo(function ProgrammerBar({
             </p>
           )}
           <div className="programmer-algorithms-actions">
-            <button type="button" onClick={onChooseAlgorithms} disabled={busy || fileBusy}>
+            <button
+              type="button"
+              title={ALGORITHM_HINT}
+              onClick={onChooseAlgorithms}
+              disabled={busy || fileBusy}
+            >
               Choose file…
             </button>
             {algorithms?.configured != null && (
@@ -179,10 +188,7 @@ export const ProgrammerBar = memo(function ProgrammerBar({
               </button>
             )}
           </div>
-          <p className="hint">
-            Your own copy of XGecu's algorithm.xml. burnwright reads it where it is and
-            doesn't ship, download or copy it.
-          </p>
+          <p className="hint hint-extra">{ALGORITHM_HINT}</p>
         </div>
       )}
       {status === "none" && programmer.diagnosis && (

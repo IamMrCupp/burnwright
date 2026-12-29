@@ -62,7 +62,8 @@ other app, and turn on **Stream page** → **Hide private details in this window
 first. At the usual size the window's text is too small to read on a 1080p
 stream; **Text size**, under Appearance at the bottom of the side column,
 draws it all bigger — 125% for a window of about 1470×1080 (see the
-[guide](using.md#appearance-and-text-size)).
+[guide](using.md#appearance-and-text-size)). At that size the whole app still
+fits: a short window gets a tighter layout on its own.
 
 While it's on, a file path on either bench is cut down to the file's name:
 `Opened W25Q32BV.bin: 4,194,304 bytes.` The folders go, since they hold your

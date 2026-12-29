@@ -39,6 +39,15 @@ const SHOTS = {
   "verify-differences": { steps: ["pick", "Open…", "wait:Unmodified", "Verify", "wait:Verify failed"], dark: true, height: 1000 },
   inspect: { steps: ["read", "Inspect", "wait:squashfs"], dark: true, height: 1500, crop: "Contents" },
   picker: { query: "?also=t76", steps: ["pick"], dark: true, crop: "Programmer" },
+  // A 1468×1080 window at 1.25 display scale and 125% text: a bench on a stream.
+  stream: {
+    query: "?programmer=t76&also=t48",
+    steps: ["wait:firmware", "Choose file…", "wait:chosen here", "read"],
+    dark: true,
+    width: 939,
+    height: 668,
+    scale: 1.5625,
+  },
   "laptop-ec": { steps: ["Laptop EC", "wait:CH341A connected", "tick", "Identify", "wait:answered", "Back up", "wait:Backup saved"], dark: true },
 };
 
@@ -112,7 +121,7 @@ async function step(page, name) {
   }
   if (name === "read") {
     await page.press("Read");
-    await page.see("Unmodified");
+    await page.see("Not saved to a file");
     await page.press("Verify");
     return page.see("Verify passed");
   }
@@ -124,11 +133,11 @@ async function step(page, name) {
   return page.press(name);
 }
 
-async function take(page, name, { query = "", steps, dark, height = 900, crop }) {
+async function take(page, name, { query = "", steps, dark, width = 1280, height = 900, scale = 2, crop }) {
   await page.send("Emulation.setDeviceMetricsOverride", {
-    width: 1280,
+    width,
     height,
-    deviceScaleFactor: 2,
+    deviceScaleFactor: scale,
     mobile: false,
   });
   await page.send("Emulation.setEmulatedMedia", {
@@ -150,7 +159,7 @@ async function take(page, name, { query = "", steps, dark, height = 900, crop })
       const box = [...document.querySelectorAll("[aria-label=${crop}]")]
         .map((el) => el.getBoundingClientRect())
         .sort((a, b) => a.width * a.height - b.width * b.height)[0];
-      const [x, y, w, h] = [box.x - 8, box.y - 8, box.width + 16, box.height + 16].map((n) => Math.round(n * 2));
+      const [x, y, w, h] = [box.x - 8, box.y - 8, box.width + 16, box.height + 16].map((n) => Math.round(n * ${scale}));
       const shot = await createImageBitmap(await (await fetch("data:image/png;base64,${data}")).blob());
       const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
       canvas.getContext("2d").drawImage(shot, x, y, w, h, 0, 0, w, h);
