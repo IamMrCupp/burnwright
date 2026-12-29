@@ -372,6 +372,7 @@ export type Action =
   | { type: "search_failed"; query: string; message: string }
   | { type: "lookup"; key: string; lookup: ChipLookup }
   | { type: "chip_selected"; chip: ChipRef; programmer: Programmer }
+  | { type: "chip_carried_over"; chip: ChipRef; programmer: Programmer }
   | { type: "chip_cleared" }
   | { type: "spi_speed_chosen"; speed: SpiSpeed }
   | { type: "auto_started"; pins: SpiPins }
@@ -516,14 +517,6 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
       };
     case "chip_selected": {
       const { chip, programmer } = action;
-      const recent = [
-        { ...chip, programmer },
-        ...state.chip.recent.filter(
-          (r) =>
-            r.name !== chip.name ||
-            chipListOf(r.programmer) !== chipListOf(programmer),
-        ),
-      ].slice(0, RECENT_LIMIT);
       return {
         ...state,
         chip: {
@@ -533,7 +526,7 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
           selected: chip,
           // A part picked from Auto's list, or any other way, settles it.
           auto: null,
-          recent,
+          recent: withRecent(state.chip.recent, chip, programmer),
         },
         // Both were about the chip that was selected before.
         outcome: null,
@@ -562,6 +555,14 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
       };
     case "auto_closed":
       return state.chip.auto === null ? state : { ...state, chip: { ...state.chip, auto: null } };
+    case "chip_carried_over":
+      return {
+        ...state,
+        chip: {
+          ...state.chip,
+          recent: withRecent(state.chip.recent, action.chip, action.programmer),
+        },
+      };
     case "chip_cleared":
       return {
         ...state,
@@ -828,6 +829,14 @@ export function spiSpeedFor(state: DeviceState): SpiSpeed | null {
   const protocol = selectedInfo(state)?.protocol ?? null;
   if (activeProgrammer(state) !== "t48" || protocol === null) return null;
   return SPI_FLASH_PROTOCOLS.includes(protocol) ? state.chip.spiSpeed : null;
+}
+
+/** `recent` with `chip` at the front, and no second copy of it for the same chip list. */
+function withRecent(recent: RecentChip[], chip: ChipRef, programmer: Programmer): RecentChip[] {
+  const others = recent.filter(
+    (r) => r.name !== chip.name || chipListOf(r.programmer) !== chipListOf(programmer),
+  );
+  return [{ ...chip, programmer }, ...others].slice(0, RECENT_LIMIT);
 }
 
 /** The recent chips that are in the active programmer's list. */
