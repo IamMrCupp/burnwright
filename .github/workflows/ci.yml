@@ -71,6 +71,9 @@ jobs:
       # "Resource busy" while making the disk image must mean another try.
       - name: macOS disk-image retry
         run: scripts/macos/test-hdiutil-retry.sh
+      # Announces real releases only, pings nobody, never prints the webhook.
+      - name: Discord announcement
+        run: scripts/release/test-announce-discord.sh
 
   build:
     name: Build & bundle · ${{ matrix.os }}
