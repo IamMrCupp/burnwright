@@ -27,7 +27,7 @@ export interface EcScreenProps {
   controller: EcController;
   /** Shown under the side column: the app's version line. */
   footer?: ReactNode;
-  /** Draw every file path as "[hidden]": the window is on a live stream. */
+  /** Hide folders and the programmer's serial: the window is on a live stream. */
   hidePaths?: boolean;
   /** Keeps the order the panels were moved into between runs. */
   layout?: LayoutStore;

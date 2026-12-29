@@ -58,33 +58,41 @@ only you can see it.
 
 The card is for a corner of a scene. To put all of burnwright on stream — the
 chip's details, the hex view, the log — capture its window in OBS like any
-other app, and turn on **Stream page** → **Hide file paths in this window**
+other app, and turn on **Stream page** → **Hide private details in this window**
 first. At the usual size the window's text is too small to read on a 1080p
 stream; **Text size**, under Appearance at the bottom of the side column,
 draws it all bigger — 125% for a window of about 1470×1080 (see the
 [README](../README.md#appearance-and-themes)).
 
-While it's on, every file path on both benches reads `[hidden]`, keeping the
-extension: `Opened [hidden].bin: 4,194,304 bytes.` That covers the log
-(burnwright's own lines and minipro's and flashrom's command lines), the
-buffer's file name and its tooltip, error messages, the T76's algorithm file
-and the EC bench's flashrom and backup lines. The folder and the file name
-both go — a file name is the likeliest place for a customer's name. A
-**Paths hidden** marker sits in the top bar while it's on, so you can check
-before going live.
+While it's on, a file path on either bench is cut down to the file's name:
+`Opened W25Q32BV.bin: 4,194,304 bytes.` The folders go, since they hold your
+user name and maybe a client's. A folder on its own reads `[hidden]`, and so
+does a path that might be one. That covers the log (burnwright's own lines
+and minipro's and flashrom's command lines), the buffer's tooltip, error
+messages, the T76's algorithm file and the EC bench's flashrom and backup
+lines.
+
+The programmer's own numbers go too: minipro prints a `Device code:` and a
+`Serial code:` on every detect, and both read `[hidden]`.
+
+A **Details hidden** marker sits in the top bar while it's on, so you can
+check before going live.
 
 It also covers the strings list of [Inspect](inspect.md): the count stays,
 the strings don't. They're whatever was on the chip, and that can be a Wi-Fi
 key.
 
 It hides what's drawn, not what's kept. Files open and save as usual, **Copy
-log** copies the masked text while it's on, and turning it off shows the real
-paths again, old log lines included. It's remembered between runs, and it's
+log** copies the masked text while it's on, and turning it off shows
+everything again, old log lines included. It's remembered between runs, and it's
 separate from the card: either works without the other.
 
 What it doesn't cover:
 
-- **The hex view.** The chip's contents are on screen.
+- **File names.** If one has a customer's name in it, rename it before you go
+  live.
+- **The hex view.** The chip's contents are on screen, and a dump off a real
+  device can hold its serial number, MAC address or keys.
 - **The system's open and save panels.** Those are the OS's own windows. If
   OBS captures the window rather than the whole screen, they aren't in the
   picture, but check your capture.

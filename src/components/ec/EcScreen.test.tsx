@@ -242,7 +242,7 @@ describe("moving the panels", () => {
   });
 });
 
-describe("with file paths hidden", () => {
+describe("with private details hidden", () => {
   it("hides flashrom's path, the backup's and the ones in the log", async () => {
     const reveal = vi.fn<(path: string) => Promise<void>>().mockResolvedValue();
     const bench = createFakeBench();
