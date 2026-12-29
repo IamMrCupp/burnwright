@@ -38,7 +38,8 @@ chmod +x "$work/bin/"*
 
 # release <draft> <prerelease> <notes>
 release() {
-  jq -n --argjson draft "$1" --argjson pre "$2" --arg body "$3" \
+  printf '%s' "$3" > "$work/body" # too long for an argument, in one test
+  jq -n --argjson draft "$1" --argjson pre "$2" --rawfile body "$work/body" \
     '{body: $body, url: "https://example.test/v1.2.3", isDraft: $draft, isPrerelease: $pre}' > "$work/release.json"
 }
 
@@ -96,12 +97,14 @@ got="$(jq -r '.embeds[0].description' "$work/sent.json")"
 [ "$got" = "$want" ] || fail "post: wrong text: $got"
 echo "ok: a release -> title, tidy notes and link, no pings"
 
-release false false "$(for i in $(seq 200); do echo "* change number $i"; done)"
+# Longer than a pipe holds, so a step that stops reading early gets caught.
+release false false "$(seq -f '* change number %.0f' 20000)"
 run "$hook" 200 post v1.2.3
 [ "$rc" -eq 0 ] || fail "long notes: exited $rc: $log"
 [ "$(jq '.embeds[0].description | length' "$work/sent.json")" -lt 4096 ] || fail "long notes: over Discord's limit"
 jq -e '.embeds[0].description | endswith("…\n\n[Download it](https://example.test/v1.2.3)")' "$work/sent.json" > /dev/null ||
   fail "long notes: lost the link"
+[ "$(jq -r '.embeds[0].description' "$work/sent.json" | grep -c '^…$')" -eq 1 ] || fail "long notes: not marked as cut once"
 echo "ok: very long notes -> cut, link kept"
 
 for kind in "true false" "false true"; do

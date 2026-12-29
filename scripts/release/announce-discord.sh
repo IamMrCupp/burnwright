@@ -62,13 +62,14 @@ fi
 
 # release-please's notes, made to read well in Discord: no version heading (the
 # title has it), no scopes or commit links, and cut between lines if it's long.
+# The cut still reads to the end: stopping early would fail the steps before it.
 jq -r .body "$work/release.json" | tr -d '\r' | sed -E \
   -e '/^## /d' \
   -e 's/^### (.*)$/**\1**/' \
   -e 's/^\* (\*\*[^*]+:\*\* )?/• /' \
   -e 's/ \(\[[0-9a-f]{7,40}\]\([^)]*\)\)//g' |
   awk 'NF { if (/^\*\*/ && n) print ""; print; n++ }' |
-  awk '{ size += length($0) + 1; if (size > 1500) { print "…"; exit } print }' > "$work/notes"
+  awk '{ size += length($0) + 1 } size <= 1500 { print; next } !cut { print "…"; cut = 1 }' > "$work/notes"
 
 jq -n --arg tag "$tag" --rawfile notes "$work/notes" --slurpfile release "$work/release.json" '{
   allowed_mentions: { parse: [] },
