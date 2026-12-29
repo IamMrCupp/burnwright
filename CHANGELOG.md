@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.0](https://github.com/IamMrCupp/burnwright/compare/v0.28.0...v0.29.0) (2026-12-29)
+
+
+### Features
+
+* **stream:** show file names, hide folders and the programmer's serial ([#232](https://github.com/IamMrCupp/burnwright/issues/232)) ([ea551c7](https://github.com/IamMrCupp/burnwright/commit/ea551c70ab6dab86cdf072aa0454a68c8dfd1734))
+
 ## [0.28.0](https://github.com/IamMrCupp/burnwright/compare/v0.27.0...v0.28.0) (2026-12-28)
 
 
