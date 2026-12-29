@@ -39,8 +39,9 @@ export function streamStatus(state: DeviceState): StreamStatus {
     running: running
       ? {
           // Reading the chip back after a failed verify is a read: calling it
-          // "Write" again would say the chip is being written twice.
-          operation: running.phase === "readback" ? "read" : running.op,
+          // "Write" again would say the chip is being written twice. The
+          // backup before a write is one too.
+          operation: running.phase === "main" ? running.op : "read",
           percent:
             running.percent === null
               ? null

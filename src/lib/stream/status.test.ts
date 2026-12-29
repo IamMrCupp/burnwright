@@ -119,6 +119,12 @@ describe("streamStatus", () => {
     expect(streamStatus(state).running).toEqual({ operation: "read", percent: null });
   });
 
+  it("calls the backup before a write a read", () => {
+    const state = busyState();
+    state.running = { ...state.running!, op: "write", phase: "backup", percent: 10 };
+    expect(streamStatus(state).running).toEqual({ operation: "read", percent: 10 });
+  });
+
   it("keeps the percent a whole number from 0 to 100", () => {
     const state = busyState();
     state.running = { ...state.running!, percent: 40.6 };

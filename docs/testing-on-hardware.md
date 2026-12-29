@@ -107,7 +107,7 @@ Spare chips only.
    head -c 32768 /dev/urandom > random.bin
    ```
 
-3. In burnwright: **Erase**, then **Blank check**. (Skip both for parts that
+3. In burnwright: **Erase** (it saves a backup first), then **Blank check**. (Skip both for parts that
    don't erase electrically.)
 
 4. **Open…** `random.bin`, press **Write**, then **Verify**.

@@ -16,7 +16,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use engine::{
-    Bench, CancelHandle, EngineError, FlashromLocator, MiniproLocator, Probe, Session, SpiMaster,
+    Bench, CancelHandle, ChipRead, EngineError, FlashromLocator, MiniproLocator, Probe, Session,
+    SpiMaster,
 };
 
 /// How many early cancels to remember. Ids are random, so a stale one never
@@ -41,6 +42,7 @@ struct Inner {
     backup_dir: Option<PathBuf>,
     flashrom_path: Option<PathBuf>,
     sessions: Vec<Session>,
+    last_read: Option<ChipRead>,
 }
 
 /// A running operation and the device it holds.
@@ -270,6 +272,19 @@ impl DeviceOps {
     pub fn bench(&self) -> Bench {
         let dir = self.lock().backup_dir.clone();
         Bench::new(dir.unwrap_or_else(|| std::env::temp_dir().join("burnwright-backups")))
+    }
+
+    /// Keep a read of the chip in the socket, to be the backup if a write
+    /// or erase comes next. One at a time.
+    pub fn keep_read(&self, read: ChipRead) {
+        self.lock().last_read = Some(read);
+    }
+
+    /// Hand over the kept read and forget it. A detect, an SPI flash
+    /// detect, a write and an erase all do: after any of them the chip may
+    /// hold something else, or be a different one.
+    pub fn take_read(&self) -> Option<ChipRead> {
+        self.lock().last_read.take()
     }
 
     /// The flashrom path set in the app, if any.

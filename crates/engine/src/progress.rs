@@ -18,6 +18,8 @@
 //! stage start or a percentage as soon as the bytes for it are in, without
 //! waiting for the next `\r`.
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 
 /// The minipro action being run. Lets the parser tell a verify read-back from
@@ -102,6 +104,26 @@ pub enum ProgressEvent {
     Warning { message: String },
     /// An error minipro printed; the operation will fail.
     Error { message: String },
+    /// Where the backup before a write or erase stands. From
+    /// [`Bench`](crate::Bench), not from minipro. Nothing on the chip has
+    /// changed until one of these says something other than `started`.
+    Backup {
+        #[serde(flatten)]
+        backup: BackupStep,
+    },
+}
+
+/// A step of the backup [`Bench::backup_socketed`](crate::Bench::backup_socketed)
+/// takes before a write or erase.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum BackupStep {
+    /// The backup is being taken.
+    Started,
+    /// What the chip held is in `path`.
+    Saved { path: PathBuf },
+    /// The chip read back erased, so there was nothing to save.
+    Blank,
 }
 
 /// Streaming parser for minipro stderr. Feed it bytes with

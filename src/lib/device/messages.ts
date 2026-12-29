@@ -5,11 +5,12 @@ import {
   errorMessage,
   isEngineError,
   programmerFromModel,
+  type BackupStep,
   type ChipCheck,
   type EngineErrorKind,
 } from "../engine";
 import { isSizeMismatch, T76_PLACEMENT, type SizeCheck } from "./chip";
-import { formatByteCount, joinList, sentence } from "./format";
+import { fileName, formatByteCount, joinList, sentence } from "./format";
 import {
   OP_LABELS,
   type Confirm,
@@ -113,18 +114,35 @@ export function blankOutcome(chip: string, blank: boolean): Outcome {
       };
 }
 
-export function eraseOutcome(chip: string): Outcome {
+/** How the backup before a write or erase ended; `null` when it was skipped. */
+export type BackupResult = Exclude<BackupStep, { step: "started" }> | null;
+
+function backupDetails(backup: BackupResult): string[] {
+  if (!backup) return [];
+  return [
+    backup.step === "saved"
+      ? `What was on the chip before is in burnwright's backup folder, as ${fileName(backup.path)}.`
+      : "The chip was blank before, so there's no backup file.",
+  ];
+}
+
+export function eraseOutcome(chip: string, backup: BackupResult = null): Outcome {
   return {
     op: "erase",
     chip,
     tone: "ok",
     title: `Erased ${chip}`,
-    details: [],
+    details: backupDetails(backup),
     retry: null,
   };
 }
 
-export function writeOutcome(chip: string, length: number, overrides: Overrides): Outcome {
+export function writeOutcome(
+  chip: string,
+  length: number,
+  overrides: Overrides,
+  backup: BackupResult = null,
+): Outcome {
   const details = [
     `minipro wrote ${formatByteCount(length)} from the buffer and read the chip back to check them.`,
   ];
@@ -133,6 +151,7 @@ export function writeOutcome(chip: string, length: number, overrides: Overrides)
       "The size check was off: only the bytes the buffer and the chip both have were written and checked.",
     );
   }
+  details.push(...backupDetails(backup));
   return {
     op: "write",
     chip,
@@ -362,6 +381,58 @@ export function failureOutcome(
   };
 }
 
+/**
+ * Failures that are about the programmer, the selection or the user, not
+ * about reading the chip: they read the same whether they stopped the
+ * backup or the operation.
+ */
+const NOT_ABOUT_THE_READ: readonly string[] = [
+  "cancelled",
+  "chip_id_mismatch",
+  "no_programmer",
+  "minipro_not_found",
+  "busy",
+  "missing_algorithms",
+  "unusable_algorithms",
+];
+
+/**
+ * How a write or erase is reported when it failed before its backup was
+ * done, so before it touched the chip.
+ */
+export function backupFailureOutcome(
+  op: "write" | "erase",
+  chip: string,
+  err: unknown,
+  overrides: Overrides,
+  programmer: string | null = null,
+): Outcome {
+  if (NOT_ABOUT_THE_READ.includes(errorKind(err))) {
+    return failureOutcome(op, chip, err, overrides, programmer);
+  }
+  const label = OP_LABELS[op];
+  return {
+    op,
+    chip,
+    tone: "error",
+    title: `No backup, so nothing was ${op === "write" ? "written" : "erased"}`,
+    details: [
+      `burnwright couldn't save what's on ${chip}. ${sentence(plainMessage(err))}`,
+      `Some chips can't be read back. If this is one, press ${label} again and choose "${label} without a backup".`,
+    ],
+    retry: null,
+  };
+}
+
+/**
+ * `outcome` of a write or erase that went wrong after its backup was saved,
+ * with where to find it.
+ */
+export function withBackup(outcome: Outcome, backup: BackupResult): Outcome {
+  if (backup?.step !== "saved") return outcome;
+  return { ...outcome, details: [...outcome.details, ...backupDetails(backup)] };
+}
+
 /** The text of a confirmation dialog. */
 export interface ConfirmCopy {
   title: string;
@@ -370,6 +441,8 @@ export interface ConfirmCopy {
   confirm: string;
   /** The button that backs out: the default. */
   cancel: string;
+  /** A second way to go ahead: a write or erase without its backup. */
+  alternative?: string;
 }
 
 /** What the screen knows about the chip and buffer a confirmation is about. */
@@ -382,6 +455,27 @@ export interface ConfirmContext {
   availability: string | null;
   /** The programmer in use, when another one is plugged in too. */
   programmer?: string | null;
+  /** The chip has data memory (EEPROM) beside its main memory. */
+  dataMemory?: boolean;
+}
+
+/** What a write or erase does about a backup first. */
+function backupParagraphs(
+  confirm: Extract<Confirm, { kind: "write" | "erase" }>,
+  context: ConfirmContext,
+): string[] {
+  const { chip, kind } = confirm;
+  const paragraphs = [
+    confirm.backup === "last_read"
+      ? `The read you just did of ${chip} is saved as a backup first. If you've swapped the chip since, back out and read this one.`
+      : `burnwright reads the chip and saves a backup first. If that fails, nothing is ${kind === "write" ? "written" : "erased"}.`,
+  ];
+  if (context.dataMemory) {
+    paragraphs.push(
+      "The backup has the main memory only. This chip has data memory (EEPROM) too, and that isn't saved.",
+    );
+  }
+  return paragraphs;
 }
 
 function whichProgrammer(programmer: string): string {
@@ -414,8 +508,9 @@ export function confirmCopy(confirm: Confirm, context: ConfirmContext): ConfirmC
       const mismatch = isSizeMismatch(context.size);
       const paragraphs = [
         context.bufferLength === null
-          ? `This replaces what's on ${chip} with the buffer. minipro erases the chip first if it needs erasing. It can't be undone.`
-          : `This replaces what's on ${chip} with the buffer (${formatByteCount(context.bufferLength)}). minipro erases the chip first if it needs erasing. It can't be undone.`,
+          ? `This replaces what's on ${chip} with the buffer. minipro erases the chip first if it needs erasing.`
+          : `This replaces what's on ${chip} with the buffer (${formatByteCount(context.bufferLength)}). minipro erases the chip first if it needs erasing.`,
+        ...backupParagraphs(confirm, context),
       ];
       if (context.programmer) paragraphs.push(whichProgrammer(context.programmer));
       if (mismatch) {
@@ -447,11 +542,15 @@ export function confirmCopy(confirm: Confirm, context: ConfirmContext): ConfirmC
             ? `Write ${chip} anyway`
             : `Write ${chip}`,
         cancel: "Don't write",
+        alternative: "Write without a backup",
       };
     }
     case "erase": {
       const { chip } = confirm;
-      const paragraphs = [`Everything on ${chip} is erased. It can't be undone.`];
+      const paragraphs = [
+        `Everything on ${chip} is erased.`,
+        ...backupParagraphs(confirm, context),
+      ];
       if (context.programmer) paragraphs.push(whichProgrammer(context.programmer));
       if (confirm.overrides.ignoreChipId) {
         paragraphs.push(
@@ -464,6 +563,7 @@ export function confirmCopy(confirm: Confirm, context: ConfirmContext): ConfirmC
         paragraphs,
         confirm: confirm.overrides.ignoreChipId ? `Erase ${chip} anyway` : `Erase ${chip}`,
         cancel: "Don't erase",
+        alternative: "Erase without a backup",
       };
     }
     case "verify_size":
@@ -495,7 +595,11 @@ export function confirmCopy(confirm: Confirm, context: ConfirmContext): ConfirmC
             cancel: "Keep erasing",
           };
     case "replace_buffer": {
-      const by = confirm.by === "read" ? "Reading the chip" : "Opening a file";
+      const by = {
+        read: "Reading the chip",
+        file: "Opening a file",
+        backup: "Opening a backup",
+      }[confirm.by];
       return {
         title: "Replace the buffer?",
         paragraphs: [

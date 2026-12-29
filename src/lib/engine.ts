@@ -285,7 +285,28 @@ export type ProgressEvent =
   | { type: "stage_finished"; stage: Stage; seconds: number | null }
   | { type: "info"; message: string }
   | { type: "warning"; message: string }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  /** Where the backup before a write or erase stands. burnwright's own, not minipro's. */
+  | ({ type: "backup" } & BackupStep);
+
+/**
+ * A step of the backup before a write or erase (mirrors
+ * `engine::BackupStep`). `saved` and `blank` end it: the write or erase
+ * itself comes next.
+ */
+export type BackupStep =
+  | { step: "started" }
+  | { step: "saved"; path: string }
+  /** The chip read back erased, so there was nothing to save. */
+  | { step: "blank" };
+
+/**
+ * What a write or erase does about a backup first (mirrors
+ * `commands::BackupChoice`). `last_read` saves the last `read` of the same
+ * chip instead of reading it again, unless something since could have
+ * changed or swapped it: then the chip is read after all.
+ */
+export type BackupChoice = "read" | "last_read" | "skip";
 
 /** A device operation (mirrors `engine::Operation`). */
 export type Operation =
@@ -709,6 +730,12 @@ export interface OperationOptions {
   spiSpeed?: SpiSpeed;
 }
 
+/** Options for a write or erase. */
+export interface ChangeOptions extends OperationOptions {
+  /** What to do about a backup first. Without it the chip is read and saved. */
+  backup?: BackupChoice;
+}
+
 /** Whether interrupting `op` can leave the chip partly modified. */
 export function mutatesDevice(op: Operation): boolean {
   return op === "write" || op === "erase";
@@ -914,14 +941,22 @@ export const engine = {
     kind: MemoryKind,
     options?: OperationOptions,
   ): Promise<number[]> => chipOp("read", { part, kind }, options),
-  /** Write `data` to `kind` memory of `part`; minipro reads it back to verify. */
+  /**
+   * Write `data` to `kind` memory of `part`; minipro reads it back to verify.
+   * What's on the chip is backed up first, and if that fails nothing is
+   * written: see `ChangeOptions.backup`.
+   */
   write: (
     part: string,
     kind: MemoryKind,
     data: ArrayLike<number>,
-    options?: OperationOptions,
+    options?: ChangeOptions,
   ): Promise<void> =>
-    chipOp("write", { part, kind, data: toByteArray(data) }, options),
+    chipOp(
+      "write",
+      { part, kind, data: toByteArray(data), backup: options?.backup ?? "read" },
+      options,
+    ),
   /** Verify `kind` memory of `part` against `data`; rejects with `verify_failed` on a mismatch. */
   verify: (
     part: string,
@@ -933,9 +968,11 @@ export const engine = {
   /** Blank-check every region of `part`: `true` if blank. */
   blankCheck: (part: string, options?: OperationOptions): Promise<boolean> =>
     chipOp("blank_check", { part }, options),
-  /** Erase `part`. */
-  erase: (part: string, options?: OperationOptions): Promise<void> =>
-    chipOp("erase", { part }, options),
+  /** Erase `part`, after a backup like `write`'s. */
+  erase: (part: string, options?: ChangeOptions): Promise<void> =>
+    chipOp("erase", { part, backup: options?.backup ?? "read" }, options),
+  /** The folder backups go in, made if it isn't there yet. */
+  backupFolder: (): Promise<string> => invoke("backup_folder"),
   /**
    * Load a `.bin` or Intel HEX file as bytes from address 0. HEX gaps are
    * filled with `fill` (default 0xFF). Parsing happens in Rust.

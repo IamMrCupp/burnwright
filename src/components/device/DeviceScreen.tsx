@@ -130,6 +130,7 @@ export function DeviceScreen({
         bufferLength: state.buffer?.bytes.length ?? null,
         availability: info ? availabilityWarning(info, programmer) : null,
         programmer: programmerAmongSeveral(state),
+        dataMemory: info?.memory?.data_sizes.some((size) => size > 0) ?? false,
       })
     : null;
 
@@ -198,6 +199,7 @@ export function DeviceScreen({
         coverStrings={hidePaths}
         editorMemory={editorMemory}
         onOpen={controller.openFile}
+        onOpenBackup={controller.openBackup}
         onSave={controller.save}
         onSaveAs={controller.saveAs}
         onEdit={controller.editBuffer}
@@ -249,6 +251,7 @@ export function DeviceScreen({
         <ConfirmDialog
           copy={confirm}
           onConfirm={controller.confirm}
+          onAlternative={controller.confirmWithoutBackup}
           onCancel={controller.dismissConfirm}
           fallbackFocus={operationsFocus}
         />

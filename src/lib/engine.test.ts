@@ -182,6 +182,18 @@ describe("device commands", () => {
     expect(lastArgs("write").data).toEqual([0, 255, 7]);
   });
 
+  it("asks for a backup before a write or erase unless told otherwise", async () => {
+    invoke.mockResolvedValue(undefined);
+    await engine.write("A", "code", [1]);
+    expect(lastArgs("write").backup).toBe("read");
+    await engine.write("A", "code", [1], { backup: "last_read" });
+    expect(lastArgs("write").backup).toBe("last_read");
+    await engine.erase("A");
+    expect(lastArgs("erase").backup).toBe("read");
+    await engine.erase("A", { backup: "skip" });
+    expect(lastArgs("erase").backup).toBe("skip");
+  });
+
   it("routes progress to onProgress", async () => {
     const seen: ProgressEvent[] = [];
     invoke.mockImplementationOnce(async (_cmd, args: DeviceArgs) => {

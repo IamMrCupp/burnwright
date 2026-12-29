@@ -7,6 +7,11 @@
 //!   ([`backup`](Bench::backup)), or, for a socketed memory chip only, after
 //!   a blank check or an explicit go-ahead from the user (the `waive_*`
 //!   methods). A receipt is tied to the [`Session`] it was taken in.
+//! - **For a socketed chip, a read just taken can be the backup**
+//!   ([`backup_socketed`](Bench::backup_socketed)), so the chip isn't read
+//!   twice. It has to be a [`ChipRead`], which only `Bench` makes, of the
+//!   same part on the same probe. Whoever holds one drops it when the chip
+//!   may have been changed or swapped.
 //! - **EC families and in-circuit chips can't skip the backup.** A wrong
 //!   write leaves a laptop that won't start, and the backup is the way back.
 //! - **In-circuit chips are read twice** for a backup, and the reads have to
@@ -34,8 +39,8 @@ use crate::backend::{
     first_difference,
 };
 use crate::process::{CancelHandle, DeviceState};
-use crate::progress::{Operation, ProgressEvent};
-use crate::{EngineError, EngineResult, MemoryKind, OpContext};
+use crate::progress::{BackupStep, Operation, ProgressEvent};
+use crate::{EngineError, EngineResult, MemoryKind, OpContext, Overrides};
 
 /// Why a backup was skipped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -97,6 +102,47 @@ impl BackupReceipt {
             ReceiptKind::Saved(_) => None,
             ReceiptKind::Waived(reason) => Some(*reason),
         }
+    }
+}
+
+/// A whole region as [`Bench::read_kept`] read it, and what it was read from.
+///
+/// Only [`Bench`] makes these, so bytes from anywhere else (a file, an
+/// edited buffer) can't pass for what's on a chip.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ChipRead {
+    backend: BackendId,
+    probe: Probe,
+    target: TargetSpec,
+    region: MemoryKind,
+    image: Vec<u8>,
+}
+
+impl ChipRead {
+    /// The bytes that were read.
+    pub fn image(&self) -> &[u8] {
+        &self.image
+    }
+
+    /// Whether this is `region` of the part `session` is on, read through
+    /// the same probe. It can't tell two chips of one part number apart.
+    fn is_of(&self, session: &Session, region: MemoryKind) -> bool {
+        self.backend == session.backend()
+            && self.probe == *session.probe()
+            && self.target == *session.target()
+            && self.region == region
+    }
+}
+
+/// Leaves the image out: it can be 16 MiB.
+impl std::fmt::Debug for ChipRead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChipRead")
+            .field("probe", &self.probe)
+            .field("target", &self.target)
+            .field("region", &self.region)
+            .field("len", &self.image.len())
+            .finish()
     }
 }
 
@@ -185,6 +231,63 @@ impl Bench {
 
         let saved = self.save(session, region, &image)?;
         info(ctx, &format!("Backup saved to {}", saved.path.display()));
+        Ok(BackupReceipt {
+            session: session.id(),
+            backend: session.backend(),
+            kind: ReceiptKind::Saved(saved),
+        })
+    }
+
+    /// The backup for a chip in a programmer's socket, taken as part of a
+    /// write or erase. `kept` is a read taken earlier: when it's of this
+    /// part, on this probe, it's saved as it is; otherwise the chip is read.
+    ///
+    /// A chip that reads back erased leaves no file, and the receipt says
+    /// [`WaiveReason::BlankChip`]. Each step goes out as a
+    /// [`ProgressEvent::Backup`]. Refuses for an EC or an in-circuit chip,
+    /// which need [`backup`](Self::backup).
+    pub fn backup_socketed(
+        &self,
+        backend: &dyn Backend,
+        session: &Session,
+        region: MemoryKind,
+        kept: Option<&ChipRead>,
+        ctx: &OpContext,
+    ) -> EngineResult<BackupReceipt> {
+        self.waivable(backend, session)?;
+        backup_step(ctx, BackupStep::Started);
+        let read;
+        let image = match kept.filter(|kept| kept.is_of(session, region)) {
+            Some(kept) => {
+                info(ctx, "Backup: saving the read already taken of this chip");
+                kept.image()
+            }
+            None => {
+                info(ctx, "Backup: reading the chip");
+                // The size override is about the image being written.
+                let ctx = ctx.clone().with_overrides(Overrides {
+                    ignore_size: false,
+                    ..ctx.overrides()
+                });
+                read = self.read(backend, session, region, &ctx)?;
+                &read
+            }
+        };
+        if image.is_empty() {
+            return Err(EngineError::BackupFailed("the chip read back empty".into()));
+        }
+        let erased = backend.capabilities(session.target()).erased;
+        if image.iter().all(|&byte| byte == erased) {
+            backup_step(ctx, BackupStep::Blank);
+            return Ok(self.waiver(session, WaiveReason::BlankChip));
+        }
+        let saved = self.save(session, region, image)?;
+        backup_step(
+            ctx,
+            BackupStep::Saved {
+                path: saved.path.clone(),
+            },
+        );
         Ok(BackupReceipt {
             session: session.id(),
             backend: session.backend(),
@@ -289,6 +392,23 @@ impl Bench {
         require(caps.ops.read, "read", backend)?;
         require_region(&caps, region, backend)?;
         backend.read(session, region, ctx)
+    }
+
+    /// [`read`](Self::read), as a [`ChipRead`] that can later be the backup.
+    pub fn read_kept(
+        &self,
+        backend: &dyn Backend,
+        session: &Session,
+        region: MemoryKind,
+        ctx: &OpContext,
+    ) -> EngineResult<ChipRead> {
+        Ok(ChipRead {
+            backend: session.backend(),
+            probe: session.probe().clone(),
+            target: session.target().clone(),
+            region,
+            image: self.read(backend, session, region, ctx)?,
+        })
     }
 
     /// Check `region` against `data`.
@@ -512,6 +632,10 @@ fn info(ctx: &OpContext, message: &str) {
     ctx.emit(ProgressEvent::Info {
         message: message.to_string(),
     });
+}
+
+fn backup_step(ctx: &OpContext, backup: BackupStep) {
+    ctx.emit(ProgressEvent::Backup { backup });
 }
 
 fn describe(target: &TargetSpec, caps: &Capabilities) -> String {
@@ -914,6 +1038,164 @@ mod tests {
         assert_eq!(confirmed.waived(), Some(WaiveReason::UserConfirmed));
         // A tool that verifies by itself isn't verified twice.
         assert_eq!(fake.verifies.load(Ordering::SeqCst), 0);
+    }
+
+    /// The backup steps `ctx` saw.
+    fn recording() -> (std::sync::Arc<Mutex<Vec<BackupStep>>>, OpContext) {
+        let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        let ctx = OpContext::new().with_progress(move |event| {
+            if let ProgressEvent::Backup { backup } = event {
+                sink.lock().unwrap().push(backup);
+            }
+        });
+        (seen, ctx)
+    }
+
+    #[test]
+    fn a_socketed_backup_reads_the_chip_and_saves_it() {
+        let fake = FakeBackend::socketed();
+        let (dir, bench, session) = setup(&fake, TargetSpec::memory("AT28C64"));
+        let (steps, ctx) = recording();
+        let receipt = bench
+            .backup_socketed(&fake, &session, MemoryKind::Code, None, &ctx)
+            .unwrap();
+        let saved = receipt.saved().expect("a file");
+        assert!(saved.path.starts_with(dir.path()));
+        assert_eq!(
+            fs::read(&saved.path).unwrap(),
+            (0..64u8).collect::<Vec<_>>()
+        );
+        assert_eq!(fake.reads.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            *steps.lock().unwrap(),
+            [
+                BackupStep::Started,
+                BackupStep::Saved {
+                    path: saved.path.clone()
+                }
+            ]
+        );
+        bench
+            .write(&fake, &session, MemoryKind::Code, &[1; 64], &receipt, &ctx)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_read_already_taken_is_the_backup() {
+        let fake = FakeBackend::socketed();
+        let (_dir, bench, session) = setup(&fake, TargetSpec::memory("AT28C64"));
+        let ctx = OpContext::new();
+        let kept = bench
+            .read_kept(&fake, &session, MemoryKind::Code, &ctx)
+            .unwrap();
+        // The write comes in a session of its own, as the app's do.
+        let later = bench
+            .open(&fake, &probe(), &TargetSpec::memory("AT28C64"), &ctx)
+            .unwrap();
+        let receipt = bench
+            .backup_socketed(&fake, &later, MemoryKind::Code, Some(&kept), &ctx)
+            .unwrap();
+        assert_eq!(fake.reads.load(Ordering::SeqCst), 1, "not read again");
+        assert_eq!(
+            fs::read(&receipt.saved().unwrap().path).unwrap(),
+            kept.image()
+        );
+        bench.erase(&fake, &later, &receipt, &ctx).unwrap();
+    }
+
+    #[test]
+    fn a_read_of_something_else_is_not_the_backup() {
+        let fake = FakeBackend::socketed();
+        let (_dir, bench, session) = setup(&fake, TargetSpec::memory("AT28C64"));
+        let ctx = OpContext::new();
+        let kept = bench
+            .read_kept(&fake, &session, MemoryKind::Code, &ctx)
+            .unwrap();
+        let other = bench
+            .open(&fake, &probe(), &TargetSpec::memory("AT28C256"), &ctx)
+            .unwrap();
+        let read = |session: &Session, region| {
+            let before = fake.reads.load(Ordering::SeqCst);
+            bench
+                .backup_socketed(&fake, session, region, Some(&kept), &ctx)
+                .unwrap();
+            fake.reads.load(Ordering::SeqCst) - before
+        };
+        assert_eq!(read(&other, MemoryKind::Code), 1, "another part");
+        assert_eq!(read(&session, MemoryKind::Data), 1, "another region");
+        let moved = Session::new(
+            BackendId::Flashrom,
+            Probe::Xgecu { model: None },
+            session.chip().clone(),
+        );
+        assert_eq!(read(&moved, MemoryKind::Code), 1, "another probe");
+        assert_eq!(read(&session, MemoryKind::Code), 0);
+    }
+
+    #[test]
+    fn an_erased_chip_leaves_no_backup_file() {
+        let fake = FakeBackend::socketed();
+        fake.chip.lock().unwrap().fill(0xFF);
+        let (dir, bench, session) = setup(&fake, TargetSpec::memory("AT28C64"));
+        let (steps, ctx) = recording();
+        let receipt = bench
+            .backup_socketed(&fake, &session, MemoryKind::Code, None, &ctx)
+            .unwrap();
+        assert_eq!(receipt.waived(), Some(WaiveReason::BlankChip));
+        assert_eq!(
+            *steps.lock().unwrap(),
+            [BackupStep::Started, BackupStep::Blank]
+        );
+        assert!(!bench.backup_dir().exists() || fs::read_dir(dir.path()).unwrap().count() == 0);
+    }
+
+    #[test]
+    fn a_socketed_backup_that_cant_be_saved_gives_no_receipt() {
+        let fake = FakeBackend::socketed();
+        let dir = tempfile::tempdir().unwrap();
+        // A file where the folder should be.
+        let blocked = dir.path().join("backups");
+        fs::write(&blocked, "in the way").unwrap();
+        let bench = Bench::new(&blocked);
+        let ctx = OpContext::new();
+        let session = bench
+            .open(&fake, &probe(), &TargetSpec::memory("AT28C64"), &ctx)
+            .unwrap();
+        let err = bench
+            .backup_socketed(&fake, &session, MemoryKind::Code, None, &ctx)
+            .unwrap_err();
+        assert!(matches!(err, EngineError::BackupFailed(_)), "{err:?}");
+    }
+
+    #[test]
+    fn an_ec_cant_use_the_socketed_backup() {
+        let fake = FakeBackend::ec();
+        let (_dir, bench, session) = setup(&fake, ec_target());
+        let err = bench
+            .backup_socketed(&fake, &session, MemoryKind::Code, None, &OpContext::new())
+            .unwrap_err();
+        assert!(matches!(err, EngineError::BackupRequired(_)), "{err:?}");
+        assert_eq!(fake.reads.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn backup_steps_reach_the_frontend_as_flat_events() {
+        let json = |backup| serde_json::to_value(ProgressEvent::Backup { backup }).unwrap();
+        assert_eq!(
+            json(BackupStep::Started),
+            serde_json::json!({ "type": "backup", "step": "started" })
+        );
+        assert_eq!(
+            json(BackupStep::Saved {
+                path: "/b/x.bin".into()
+            }),
+            serde_json::json!({ "type": "backup", "step": "saved", "path": "/b/x.bin" })
+        );
+        assert_eq!(
+            json(BackupStep::Blank),
+            serde_json::json!({ "type": "backup", "step": "blank" })
+        );
     }
 
     #[test]

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ChipCheck, DeviceInfo } from "../engine";
-import { checkOutcome, failureOutcome, isBlankId } from "./messages";
+import {
+  backupFailureOutcome,
+  checkOutcome,
+  confirmCopy,
+  failureOutcome,
+  isBlankId,
+} from "./messages";
 import { NO_OVERRIDES } from "./state";
 
 const device: DeviceInfo = {
@@ -138,3 +144,36 @@ describe("a T76 operation that fails for want of its algorithm file", () => {
   });
 });
 
+
+describe("the backup before a write or erase", () => {
+  const context = { size: { status: "none" } as const, bufferLength: 16, availability: null };
+
+  it("is in the question, with a way round it", () => {
+    for (const [kind, alternative] of [
+      ["write", "Write without a backup"],
+      ["erase", "Erase without a backup"],
+    ] as const) {
+      const copy = confirmCopy(
+        { kind, chip: "X", overrides: NO_OVERRIDES, backup: "read" },
+        context,
+      );
+      expect(copy.paragraphs.join(" ")).toContain("saves a backup first");
+      expect(copy.alternative).toBe(alternative);
+      expect(copy.paragraphs.join(" ")).not.toContain("EEPROM");
+    }
+  });
+
+  it("says what it leaves out", () => {
+    const copy = confirmCopy(
+      { kind: "erase", chip: "X", overrides: NO_OVERRIDES, backup: "read" },
+      { ...context, dataMemory: true },
+    );
+    expect(copy.paragraphs.join(" ")).toContain("data memory (EEPROM) too, and that isn't saved");
+  });
+
+  it("keeps the usual words, and the retry, for a failure that isn't about reading", () => {
+    const outcome = backupFailureOutcome("write", "X", idError("0xC22016"), NO_OVERRIDES);
+    expect(outcome).toEqual(failureOutcome("write", "X", idError("0xC22016"), NO_OVERRIDES));
+    expect(outcome.retry).not.toBeNull();
+  });
+});

@@ -10,6 +10,8 @@
 // half-done when it's cancelled.
 import type {
   AlgorithmFile,
+  BackupChoice,
+  ChangeOptions,
   ChipCheck,
   ChipEntry,
   ChipInfo,
@@ -85,6 +87,8 @@ export interface FakeCall {
   format?: string;
   /** The pin count `detectSpi` was asked for. */
   pins?: number;
+  /** What a write or erase was told to do about a backup. */
+  backup?: BackupChoice;
 }
 
 export interface FakeEngine extends DeviceEngine {
@@ -106,6 +110,8 @@ export interface FakeEngine extends DeviceEngine {
   release(): void;
   /** Fail the next device operation with `error`, before it touches the chip. */
   failNext(error: EngineError): void;
+  /** Fail the next backup with `error`: the write or erase it's for never starts. */
+  failBackup(error: EngineError): void;
   /** The algorithm file chosen with `setAlgorithmPath`. */
   algorithmPath: string | null;
   /**
@@ -114,6 +120,9 @@ export interface FakeEngine extends DeviceEngine {
    */
   scan: (bytes: Uint8Array) => InspectReport;
 }
+
+/** Where backups go. */
+export const FAKE_BACKUPS = "/Users/you/Library/Application Support/burnwright/backups";
 
 /** Where the bundled T76 minipro looks when no file is chosen. */
 export const FAKE_ALGORITHM_DEFAULT = "/usr/local/share/minipro/algorithm.xml";
@@ -427,6 +436,10 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
   let held: Promise<void> | null = null;
   let letGo: () => void = () => {};
   let nextFailure: EngineError | null = null;
+  let backupFailure: EngineError | null = null;
+  /** The last read of a chip, until something could have changed or swapped it. */
+  let lastRead: { part: string; data: Uint8Array } | null = null;
+  let backups = 0;
 
   const find = (name: string) => chips.find((c) => c.info.name === name);
 
@@ -569,6 +582,46 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
     return { selected, socket };
   }
 
+  /** The whole chip, as a read gives it. */
+  async function readChip(part: string, opts: OperationOptions): Promise<Uint8Array> {
+    const { selected, socket } = open(part, "-c code -r -", opts);
+    await stage("read", "Reading Code", "read", false, opts);
+    const data = new Uint8Array(selected.info.memory?.bytes ?? socket.memory.length).fill(0xff);
+    data.set(socket.memory.subarray(0, data.length));
+    return data;
+  }
+
+  /** What `engine::Bench` does before a write or erase. Uses up the last read. */
+  async function backUp(part: string, opts: ChangeOptions) {
+    const kept = lastRead;
+    lastRead = null;
+    if (opts.backup === "skip") return;
+    opts.onProgress?.({ type: "backup", step: "started" });
+    if (backupFailure) {
+      const failure = backupFailure;
+      backupFailure = null;
+      opts.onProgress?.({ type: "error", message: failure.message });
+      throw failure;
+    }
+    // `failNext` is about the operation, not its backup.
+    const failure = nextFailure;
+    nextFailure = null;
+    const data =
+      opts.backup === "last_read" && kept?.part === part
+        ? kept.data
+        : await readChip(part, { ...opts, ignoreSize: false });
+    nextFailure = failure;
+    if (data.every((byte) => byte === 0xff)) {
+      opts.onProgress?.({ type: "backup", step: "blank" });
+      return;
+    }
+    backups += 1;
+    const name = part.replace(/[^A-Za-z0-9._@-]/g, "_");
+    const path = `${FAKE_BACKUPS}/chip-${name}-20261229T08000${backups}Z.bin`;
+    fake.saved[path] = Uint8Array.from(data);
+    opts.onProgress?.({ type: "backup", step: "saved", path });
+  }
+
   /** minipro's image size check. Returns how many bytes it works on. */
   function checkImage(selected: FakeChip, data: ArrayLike<number>, opts: OperationOptions) {
     const size = selected.info.memory?.bytes ?? data.length;
@@ -631,6 +684,9 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
     failNext(error) {
       nextFailure = error;
     },
+    failBackup(error) {
+      backupFailure = error;
+    },
     algorithmPath: null,
 
     async algorithmFile() {
@@ -656,6 +712,7 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
 
     async detect(usb = null, opts = {}) {
       fake.calls.push({ command: "detect" });
+      lastRead = null;
       fake.usb = usb;
       if (usb !== null) fake.programmer = fake.bus.find((p) => p.id === usb)?.device ?? null;
       opts.onProgress?.({ type: "command", line: "minipro -k" });
@@ -752,6 +809,7 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
 
     async detectSpi(pins, opts = {}): Promise<SpiDetect> {
       fake.calls.push({ command: "detectSpi", pins });
+      lastRead = null;
       opts.onProgress?.({ type: "command", line: `minipro -a ${pins}` });
       if (nextFailure) {
         const failure = nextFailure;
@@ -783,18 +841,17 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
       return { device: { ...programmer, chip: null }, id, chips: found };
     },
 
-    async read(part, kind, opts = {}) {
+    async read(part, _kind, opts = {}) {
       fake.calls.push({ command: "read", part, options: pick(opts) });
-      const { selected, socket } = open(part, `-c ${kind} -r -`, opts);
-      await stage("read", "Reading Code", "read", false, opts);
-      const size = selected.info.memory?.bytes ?? socket.memory.length;
-      const data = new Array<number>(size).fill(0xff);
-      for (let i = 0; i < Math.min(size, socket.memory.length); i++) data[i] = socket.memory[i];
-      return data;
+      lastRead = null;
+      const data = await readChip(part, opts);
+      lastRead = { part, data };
+      return Array.from(data);
     },
 
     async write(part, kind, data, opts = {}) {
-      fake.calls.push({ command: "write", part, options: pick(opts) });
+      fake.calls.push({ command: "write", part, options: pick(opts), backup: opts.backup });
+      await backUp(part, opts);
       const { selected, socket } = open(part, `-c ${kind} -w -`, opts);
       const length = checkImage(selected, data, opts);
       const live = !socket.writeProtected;
@@ -826,12 +883,18 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
     },
 
     async erase(part, opts = {}) {
-      fake.calls.push({ command: "erase", part, options: pick(opts) });
+      fake.calls.push({ command: "erase", part, options: pick(opts), backup: opts.backup });
+      await backUp(part, opts);
       const { socket } = open(part, "-E", opts);
       await stage("erase", "Erasing", "erase", true, opts, (fraction) => {
         if (socket.writeProtected) return;
         socket.memory.fill(0xff, 0, Math.round(socket.memory.length * fraction));
       });
+    },
+
+    // Not in `calls`: it's part of every open.
+    async backupFolder() {
+      return FAKE_BACKUPS;
     },
 
     async loadImage(path) {

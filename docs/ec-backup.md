@@ -72,6 +72,7 @@ In burnwright's own data folder, under `backups/`:
 |---|---|
 | macOS | `~/Library/Application Support/com.mrcupp.burnwright/backups/` |
 | Linux | `~/.local/share/com.mrcupp.burnwright/backups/` |
+| Windows | `%APPDATA%\com.mrcupp.burnwright\backups\` (Programmer bench only) |
 
 **Show in folder** opens it. Each backup is two files:
 
@@ -79,6 +80,9 @@ In burnwright's own data folder, under `backups/`:
 - The same name with `.sha256` — its SHA-256, in `sha256sum` format.
 
 Copy them somewhere that isn't this laptop.
+
+The Programmer bench saves its backups here too, one before every
+[write and erase](using.md#the-backup). Those start with `chip-`.
 
 ## When it doesn't work
 

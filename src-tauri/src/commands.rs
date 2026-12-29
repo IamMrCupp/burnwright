@@ -46,12 +46,13 @@ use std::path::PathBuf;
 
 use engine::diagnose::Diagnosis;
 use engine::{
-    AlgorithmFile, AlgorithmSearch, AttachedProgrammer, Bench, ChipCatalog, ChipCheck, ChipInfo,
-    ChipList, ChipSearch, DeviceInfo, DeviceState, Engine, EngineError, EngineResult, ImageFormat,
-    MemoryKind, MiniproBackend, MiniproBuild, MiniproEngine, MiniproRoutes, MiniproSource,
-    OpContext, Overrides, Probe, Programmer, ProgressEvent, Session, SpiDetect, SpiPins, SpiSpeed,
+    AlgorithmFile, AlgorithmSearch, AttachedProgrammer, BackupReceipt, Bench, ChipCatalog,
+    ChipCheck, ChipInfo, ChipList, ChipRead, ChipSearch, DeviceInfo, DeviceState, Engine,
+    EngineError, EngineResult, ImageFormat, MemoryKind, MiniproBackend, MiniproBuild,
+    MiniproEngine, MiniproRoutes, MiniproSource, OpContext, Overrides, Probe, Programmer,
+    ProgressEvent, Session, SpiDetect, SpiPins, SpiSpeed,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 use tauri::ipc::Channel;
 
@@ -274,6 +275,7 @@ pub async fn detect(
     // Busy means it never ran, and another operation is on the old one.
     if !matches!(&detected, Err(err) if err.kind == "busy") {
         ops.set_usb(usb);
+        ops.take_read();
     }
     let (info, _build) = detected?;
     ops.set_programmer(&info.programmer);
@@ -314,6 +316,8 @@ pub async fn detect_spi(
             "{pins} pins: minipro detects 8- and 16-pin SPI flash only"
         ))
     })?;
+    // Asking what's in the socket: it may not be what was read before.
+    ops.take_read();
     run_op(
         &ops,
         op_id,
@@ -324,7 +328,39 @@ pub async fn detect_spi(
     .await
 }
 
-/// Read `kind` memory of `part` (`-r -`).
+/// What a write or erase does about a backup first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackupChoice {
+    /// Read the chip and save it.
+    #[default]
+    Read,
+    /// Save the last read of this chip, if there's been nothing since that
+    /// could have changed or swapped it. Reads the chip when there has.
+    LastRead,
+    /// No backup: the user said so for this one run.
+    Skip,
+}
+
+/// Do what `choice` says about a backup of `region`, and return the receipt
+/// the bench wants before it writes or erases.
+fn receipt_for(
+    choice: BackupChoice,
+    kept: Option<&ChipRead>,
+    (bench, backend, session): (&Bench, &MiniproBackend, &Session),
+    region: MemoryKind,
+    ctx: &OpContext,
+) -> EngineResult<BackupReceipt> {
+    let kept = match choice {
+        BackupChoice::Skip => return bench.waive_with_confirmation(backend, session),
+        BackupChoice::Read => None,
+        BackupChoice::LastRead => kept,
+    };
+    bench.backup_socketed(backend, session, region, kept, ctx)
+}
+
+/// Read `kind` memory of `part` (`-r -`). The read is kept, so a write or
+/// erase right after it doesn't have to read the chip again for its backup.
 #[tauri::command]
 pub async fn read(
     ops: State<'_, DeviceOps>,
@@ -335,25 +371,46 @@ pub async fn read(
     op_id: String,
     on_progress: Channel<ProgressEvent>,
 ) -> CommandResult<Vec<u8>> {
-    run_on_chip(
-        &ops,
+    let checks = overrides.unwrap_or_default();
+    let sink = channel_sink(on_progress);
+    read_chip(&ops, part, kind, checks, spi_speed, op_id, sink).await
+}
+
+async fn read_chip<S>(
+    ops: &DeviceOps,
+    part: String,
+    kind: MemoryKind,
+    overrides: Overrides,
+    spi_speed: Option<SpiSpeed>,
+    op_id: String,
+    sink: S,
+) -> CommandResult<Vec<u8>>
+where
+    S: Fn(ProgressEvent) + Send + Sync + 'static,
+{
+    ops.take_read();
+    let read = run_on_chip(
+        ops,
         part,
         op_id,
-        overrides.unwrap_or_default(),
+        overrides,
         spi_speed,
-        channel_sink(on_progress),
-        move |bench, backend, session, ctx| bench.read(backend, session, kind, ctx),
+        sink,
+        move |bench, backend, session, ctx| bench.read_kept(backend, session, kind, ctx),
     )
-    .await
+    .await?;
+    let image = read.image().to_vec();
+    ops.keep_read(read);
+    Ok(image)
 }
 
 /// Write `data` to `kind` memory of `part` (`-w -`); minipro verifies after.
 ///
-/// [`Bench`] wants a backup before any write. For a chip in the programmer's
-/// socket it takes the user's go-ahead instead, and calling this is that
-/// go-ahead: the UI never starts a write without a confirmation that names
-/// the chip. The bench refuses the same shortcut for an EC or a chip on a
-/// live board, so nothing reached another way gets written like this.
+/// `backup` says what happens to what's on the chip first; without it, the
+/// chip is read and saved. If that fails nothing is written. `skip` is the
+/// user's go-ahead to write without one, which the UI asks for every time.
+/// The bench refuses it for an EC or a chip on a live board, so nothing
+/// reached another way gets written like this.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // each one is a named argument of the command
 pub async fn write(
@@ -361,20 +418,47 @@ pub async fn write(
     part: String,
     kind: MemoryKind,
     data: Vec<u8>,
+    backup: Option<BackupChoice>,
     overrides: Option<Overrides>,
     spi_speed: Option<SpiSpeed>,
     op_id: String,
     on_progress: Channel<ProgressEvent>,
 ) -> CommandResult<()> {
+    let backup = backup.unwrap_or_default();
+    let checks = overrides.unwrap_or_default();
+    let sink = channel_sink(on_progress);
+    write_chip(
+        &ops, part, kind, data, backup, checks, spi_speed, op_id, sink,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)] // the command's, with its defaults filled in
+async fn write_chip<S>(
+    ops: &DeviceOps,
+    part: String,
+    kind: MemoryKind,
+    data: Vec<u8>,
+    backup: BackupChoice,
+    overrides: Overrides,
+    spi_speed: Option<SpiSpeed>,
+    op_id: String,
+    sink: S,
+) -> CommandResult<()>
+where
+    S: Fn(ProgressEvent) + Send + Sync + 'static,
+{
+    let kept = ops.take_read();
     run_on_chip(
-        &ops,
+        ops,
         part,
         op_id,
-        overrides.unwrap_or_default(),
+        overrides,
         spi_speed,
-        channel_sink(on_progress),
+        sink,
         move |bench, backend, session, ctx| {
-            let receipt = bench.waive_with_confirmation(backend, session)?;
+            let on = (bench, backend, session);
+            let receipt = receipt_for(backup, kept.as_ref(), on, kind, ctx)?;
             bench.write(backend, session, kind, &data, &receipt, ctx)
         },
     )
@@ -428,30 +512,66 @@ pub async fn blank_check(
     .await
 }
 
-/// Erase `part` (`-E`). Like [`write`], this takes the user's go-ahead in
-/// place of a backup, which the bench allows for a socketed chip only.
+/// Erase `part` (`-E`), after a backup of its main memory. `backup` is as
+/// for [`write`].
 #[tauri::command]
 pub async fn erase(
     ops: State<'_, DeviceOps>,
     part: String,
+    backup: Option<BackupChoice>,
     overrides: Option<Overrides>,
     spi_speed: Option<SpiSpeed>,
     op_id: String,
     on_progress: Channel<ProgressEvent>,
 ) -> CommandResult<()> {
+    let backup = backup.unwrap_or_default();
+    let checks = overrides.unwrap_or_default();
+    let sink = channel_sink(on_progress);
+    erase_chip(&ops, part, backup, checks, spi_speed, op_id, sink).await
+}
+
+async fn erase_chip<S>(
+    ops: &DeviceOps,
+    part: String,
+    backup: BackupChoice,
+    overrides: Overrides,
+    spi_speed: Option<SpiSpeed>,
+    op_id: String,
+    sink: S,
+) -> CommandResult<()>
+where
+    S: Fn(ProgressEvent) + Send + Sync + 'static,
+{
+    let kept = ops.take_read();
     run_on_chip(
-        &ops,
+        ops,
         part,
         op_id,
-        overrides.unwrap_or_default(),
+        overrides,
         spi_speed,
-        channel_sink(on_progress),
+        sink,
         move |bench, backend, session, ctx| {
-            let receipt = bench.waive_with_confirmation(backend, session)?;
+            let on = (bench, backend, session);
+            let receipt = receipt_for(backup, kept.as_ref(), on, MemoryKind::Code, ctx)?;
             bench.erase(backend, session, &receipt, ctx)
         },
     )
     .await
+}
+
+/// The folder backups go in, made if it isn't there yet, for a file panel to
+/// open at.
+#[tauri::command]
+pub fn backup_folder(ops: State<'_, DeviceOps>) -> CommandResult<PathBuf> {
+    backup_folder_of(&ops)
+}
+
+fn backup_folder_of(ops: &DeviceOps) -> CommandResult<PathBuf> {
+    let dir = ops.bench().backup_dir().to_path_buf();
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        EngineError::BackupFailed(format!("couldn't create {}: {e}", dir.display()))
+    })?;
+    Ok(dir)
 }
 
 /// How many matches [`search_chips`] returns when the caller doesn't say.
@@ -1344,6 +1464,206 @@ mod tests {
         assert_eq!(seen(&ops), None);
         ops.set_programmer("T76");
         assert_eq!(seen(&ops), Some(PathBuf::from("/home/me/algorithm.xml")));
+    }
+
+    #[test]
+    fn a_write_asked_for_without_saying_takes_a_backup() {
+        assert_eq!(BackupChoice::default(), BackupChoice::Read);
+        let choice =
+            |name: &str| serde_json::from_value::<BackupChoice>(serde_json::json!(name)).unwrap();
+        assert_eq!(choice("read"), BackupChoice::Read);
+        assert_eq!(choice("last_read"), BackupChoice::LastRead);
+        assert_eq!(choice("skip"), BackupChoice::Skip);
+    }
+
+    #[test]
+    fn the_backup_folder_is_made_when_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let ops = DeviceOps::default();
+        ops.set_backup_dir(dir.path().join("data/backups"));
+        assert_eq!(
+            backup_folder_of(&ops).unwrap(),
+            dir.path().join("data/backups")
+        );
+        assert!(dir.path().join("data/backups").is_dir());
+        std::fs::write(dir.path().join("file"), "").unwrap();
+        ops.set_backup_dir(dir.path().join("file/backups"));
+        assert_eq!(backup_folder_of(&ops).unwrap_err().kind, "backup_failed");
+    }
+
+    /// The commands against a stand-in minipro that logs how it was run.
+    #[cfg(unix)]
+    mod with_a_stand_in {
+        use super::*;
+        use crate::session_commands::tests::with_a_flashrom::write_executable;
+
+        /// `-r` prints what's in `chip`, `-w` replaces it, `-E` empties it to
+        /// FF. A `fail-read` or `fail-write` file makes that one fail.
+        const SCRIPT: &str = r#"#!/bin/sh
+here="${0%/*}"
+case " $* " in
+  *" -r "*) echo read >> "$here/log"
+    if [ -e "$here/fail-read" ]; then echo "Read failed" >&2; exit 1; fi
+    cat "$here/chip" ;;
+  *" -w "*) echo write >> "$here/log"; cat > "$here/chip" ;;
+  *" -E "*) echo erase >> "$here/log"; printf '\377\377\377\377' > "$here/chip" ;;
+esac
+"#;
+
+        struct Rig {
+            dir: tempfile::TempDir,
+            ops: DeviceOps,
+        }
+
+        impl Rig {
+            fn new() -> Self {
+                let dir = tempfile::tempdir().unwrap();
+                let minipro = dir.path().join("minipro");
+                write_executable(&minipro, SCRIPT);
+                std::fs::write(dir.path().join("chip"), "old!").unwrap();
+                let ops = DeviceOps::default();
+                ops.set_minipro_path(Some(minipro));
+                ops.set_backup_dir(dir.path().join("backups"));
+                Self { dir, ops }
+            }
+
+            fn read(&self, part: &str) -> CommandResult<Vec<u8>> {
+                tauri::async_runtime::block_on(read_chip(
+                    &self.ops,
+                    part.into(),
+                    MemoryKind::Code,
+                    Overrides::default(),
+                    None,
+                    "read".into(),
+                    |_| {},
+                ))
+            }
+
+            fn write(&self, data: &str, backup: BackupChoice) -> CommandResult<()> {
+                tauri::async_runtime::block_on(write_chip(
+                    &self.ops,
+                    "AT28C64".into(),
+                    MemoryKind::Code,
+                    data.into(),
+                    backup,
+                    Overrides::default(),
+                    None,
+                    "write".into(),
+                    |_| {},
+                ))
+            }
+
+            fn erase(&self, backup: BackupChoice) -> CommandResult<()> {
+                tauri::async_runtime::block_on(erase_chip(
+                    &self.ops,
+                    "AT28C64".into(),
+                    backup,
+                    Overrides::default(),
+                    None,
+                    "erase".into(),
+                    |_| {},
+                ))
+            }
+
+            /// What minipro was run for since the last time this was asked.
+            fn ran(&self) -> Vec<String> {
+                let log = self.dir.path().join("log");
+                let text = std::fs::read_to_string(&log).unwrap_or_default();
+                let _ = std::fs::remove_file(log);
+                text.lines().map(String::from).collect()
+            }
+
+            fn chip(&self) -> Vec<u8> {
+                std::fs::read(self.dir.path().join("chip")).unwrap()
+            }
+
+            /// What's in every backup, in no order that matters.
+            fn backups(&self) -> Vec<Vec<u8>> {
+                let Ok(dir) = std::fs::read_dir(self.dir.path().join("backups")) else {
+                    return Vec::new();
+                };
+                let mut found: Vec<_> = dir
+                    .map(|entry| entry.unwrap().path())
+                    .filter(|path| path.extension().is_some_and(|e| e == "bin"))
+                    .map(|path| std::fs::read(path).unwrap())
+                    .collect();
+                found.sort();
+                found
+            }
+        }
+
+        #[test]
+        fn a_write_saves_what_was_on_the_chip_first() {
+            let rig = Rig::new();
+            rig.write("new!", BackupChoice::Read).unwrap();
+            assert_eq!(rig.ran(), ["read", "write"]);
+            assert_eq!(rig.chip(), b"new!");
+            assert_eq!(rig.backups(), [b"old!"]);
+        }
+
+        #[test]
+        fn a_read_just_done_is_the_backup_once() {
+            let rig = Rig::new();
+            assert_eq!(rig.read("AT28C64").unwrap(), b"old!");
+            rig.write("new!", BackupChoice::LastRead).unwrap();
+            assert_eq!(rig.ran(), ["read", "write"], "no second read");
+            assert_eq!(rig.backups(), [b"old!"]);
+            // That read isn't what's on the chip any more.
+            rig.erase(BackupChoice::LastRead).unwrap();
+            assert_eq!(rig.ran(), ["read", "erase"]);
+            assert_eq!(rig.backups(), [b"new!", b"old!"]);
+        }
+
+        #[test]
+        fn a_read_of_another_part_or_a_forgotten_one_is_not() {
+            let rig = Rig::new();
+            rig.read("AT28C256").unwrap();
+            rig.write("new!", BackupChoice::LastRead).unwrap();
+            assert_eq!(rig.ran(), ["read", "read", "write"]);
+
+            rig.read("AT28C64").unwrap();
+            std::fs::write(rig.dir.path().join("fail-read"), "").unwrap();
+            // A read that fails leaves nothing to go by either.
+            rig.read("AT28C64").unwrap_err();
+            std::fs::remove_file(rig.dir.path().join("fail-read")).unwrap();
+            rig.ran();
+            rig.erase(BackupChoice::LastRead).unwrap();
+            assert_eq!(rig.ran(), ["read", "erase"]);
+        }
+
+        #[test]
+        fn nothing_is_written_when_the_backup_fails() {
+            let rig = Rig::new();
+            std::fs::write(rig.dir.path().join("fail-read"), "").unwrap();
+            rig.write("new!", BackupChoice::Read).unwrap_err();
+            rig.erase(BackupChoice::Read).unwrap_err();
+            assert_eq!(rig.ran(), ["read", "read"]);
+
+            std::fs::remove_file(rig.dir.path().join("fail-read")).unwrap();
+            std::fs::write(rig.dir.path().join("backups"), "in the way").unwrap();
+            let err = rig.write("new!", BackupChoice::Read).unwrap_err();
+            assert_eq!(err.kind, "backup_failed");
+            assert_eq!(rig.ran(), ["read"]);
+            assert_eq!(rig.chip(), b"old!");
+        }
+
+        #[test]
+        fn skipping_the_backup_goes_straight_to_the_chip() {
+            let rig = Rig::new();
+            rig.write("new!", BackupChoice::Skip).unwrap();
+            rig.erase(BackupChoice::Skip).unwrap();
+            assert_eq!(rig.ran(), ["write", "erase"]);
+            assert!(rig.backups().is_empty());
+        }
+
+        #[test]
+        fn a_blank_chip_is_written_with_no_backup_file() {
+            let rig = Rig::new();
+            rig.erase(BackupChoice::Skip).unwrap();
+            rig.write("new!", BackupChoice::Read).unwrap();
+            assert_eq!(rig.ran(), ["erase", "read", "write"]);
+            assert!(rig.backups().is_empty());
+        }
     }
 
     #[test]

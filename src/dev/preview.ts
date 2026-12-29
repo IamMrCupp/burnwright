@@ -168,8 +168,13 @@ export function previewSetup(): {
       engine,
       dialogs: {
         // No file panel in a browser: alternate between a full-size image
-        // and a short one.
-        open: async () => (opens++ % 2 === 0 ? "/preview/firmware.bin" : "/preview/short.bin"),
+        // and a short one. In the backup folder, the newest backup.
+        open: async (folder) =>
+          folder !== undefined
+            ? (Object.keys(engine.saved)
+                .filter((path) => path.startsWith(`${folder}/`))
+                .pop() ?? null)
+            : (opens++ % 2 === 0 ? "/preview/firmware.bin" : "/preview/short.bin"),
         save: async (suggested) => `/preview/${suggested.split("/").pop()}`,
         openAlgorithms: async () => "/preview/xgecu/algorithm.xml",
       },

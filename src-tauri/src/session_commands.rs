@@ -301,7 +301,7 @@ pub fn close_session(ops: State<'_, DeviceOps>, session_id: u64) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     use engine::{ChipFamily, OpSet, SpiMaster};
@@ -434,7 +434,7 @@ mod tests {
     /// that answers the four runs the backend makes the way flashrom 1.8.0
     /// does for a KB9012 on a CH341A.
     #[cfg(unix)]
-    mod with_a_flashrom {
+    pub(crate) mod with_a_flashrom {
         use super::*;
         use std::fs;
         use std::path::Path;
@@ -451,7 +451,7 @@ mod tests {
         /// parallel and every one of them starts flashrom, so that came up.
         /// Here the only handle is the shell's, and it's gone when `status`
         /// returns.
-        fn write_executable(path: &Path, contents: &str) {
+        pub(crate) fn write_executable(path: &Path, contents: &str) {
             let status = Command::new("/bin/sh")
                 .args(["-c", r#"printf '%s' "$2" > "$1" && chmod 755 "$1""#, "sh"])
                 .arg(path)
