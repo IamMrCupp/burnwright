@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.30.0](https://github.com/IamMrCupp/burnwright/compare/v0.29.0...v0.30.0) (2026-12-29)
+
+
+### Features
+
+* **ui:** fit the whole app in a short window, like one on a 1080p stream ([#239](https://github.com/IamMrCupp/burnwright/issues/239)) ([3bd01ce](https://github.com/IamMrCupp/burnwright/commit/3bd01ce681fb09f01655da2f0b32f3082f6d5b20))
+
+
+### Bug Fixes
+
+* **device:** remember a picked chip on the programmer it's carried over to ([#237](https://github.com/IamMrCupp/burnwright/issues/237)) ([f076838](https://github.com/IamMrCupp/burnwright/commit/f076838fd1e76e77af92f616ee49c282aa03092b))
+
 ## [0.29.0](https://github.com/IamMrCupp/burnwright/compare/v0.28.0...v0.29.0) (2026-12-29)
 
 
