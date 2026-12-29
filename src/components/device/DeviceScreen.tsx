@@ -202,6 +202,7 @@ export function DeviceScreen({
         onSaveAs={controller.saveAs}
         onEdit={controller.editBuffer}
         onCloseDiff={controller.closeDiff}
+        onHash={controller.hashBuffer}
         onInspect={controller.inspect}
         onCancelInspect={controller.cancelInspect}
         onCloseInspect={controller.closeInspect}

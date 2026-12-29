@@ -1,5 +1,6 @@
 mod appearance_menu;
 mod commands;
+mod hash_commands;
 mod inspect_commands;
 mod ops;
 mod session_commands;
@@ -120,6 +121,7 @@ pub fn run() {
             commands::load_image,
             commands::save_image,
             inspect_commands::inspect_buffer,
+            hash_commands::hash_buffer,
             commands::app_info,
             commands::open_notices,
             session_commands::flashrom_status,

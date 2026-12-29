@@ -53,7 +53,9 @@ said.
 2. In burnwright, pick the same chip, press **Read**, then **Save as…** and
    save `burnwright.bin`.
 
-3. Compare the two files. The hashes should be identical.
+3. Compare the two files. The hashes should be identical. burnwright shows its
+   own above the bytes, as **SHA-256**. Hash the saved file as well if you can:
+   that checks the save too.
 
    macOS:
 

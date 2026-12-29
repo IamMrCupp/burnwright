@@ -858,6 +858,12 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
       }
       return fake.scan(data);
     },
+
+    // Not in `calls`: the buffer panel asks whenever the buffer changes.
+    async hashBuffer(data) {
+      const digest = await crypto.subtle.digest("SHA-256", Uint8Array.from(data));
+      return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    },
   };
 
   return fake;

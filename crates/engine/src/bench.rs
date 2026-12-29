@@ -353,7 +353,7 @@ impl Bench {
         };
         fs::create_dir_all(&self.backups).map_err(|e| failed("create", &self.backups, e))?;
 
-        let sha256 = hex(&Sha256::digest(image));
+        let sha256 = sha256_hex(image);
         let target = session.target();
         let mut name = format!(
             "{}-{}-{}-{}",
@@ -372,7 +372,7 @@ impl Bench {
         write_synced(&partial, image).map_err(|e| failed("write", &partial, e))?;
         fs::rename(&partial, &path).map_err(|e| failed("rename", &partial, e))?;
         let on_disk = fs::read(&path).map_err(|e| failed("read back", &path, e))?;
-        if hex(&Sha256::digest(&on_disk)) != sha256 {
+        if sha256_hex(&on_disk) != sha256 {
             return Err(EngineError::BackupFailed(format!(
                 "{} doesn't match what was read from the chip",
                 path.display()
@@ -540,6 +540,11 @@ fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut file = File::create(path)?;
     file.write_all(bytes)?;
     file.sync_all()
+}
+
+/// The SHA-256 of `data` as lowercase hex, the way `shasum -a 256` prints it.
+pub fn sha256_hex(data: &[u8]) -> String {
+    hex(&Sha256::digest(data))
 }
 
 fn hex(bytes: &[u8]) -> String {

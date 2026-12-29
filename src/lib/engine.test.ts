@@ -45,6 +45,17 @@ beforeEach(() => {
   invoke.mockReset();
 });
 
+describe("engine.hashBuffer", () => {
+  it("sends the bytes as the body, untouched", async () => {
+    invoke.mockResolvedValue("ab");
+    const bytes = Uint8Array.of(1, 2);
+    await expect(engine.hashBuffer(bytes)).resolves.toBe("ab");
+    const [command, body] = invoke.mock.calls.slice(-1)[0];
+    expect(command).toBe("hash_buffer");
+    expect(body).toBe(bytes);
+  });
+});
+
 describe("inspectBuffer", () => {
   const report = {
     len: 4,

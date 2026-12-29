@@ -46,6 +46,11 @@ Chips you've used are under **Recent**.
    which rules out a flaky connection.
 3. **Save as…** writes it out: `.bin` for raw bytes, `.hex` for Intel HEX.
 
+The buffer's **SHA-256** is shown above the bytes, with a **Copy** button. It
+covers the buffer as it is now, edits included, and it's the same hash
+`shasum -a 256` gives for a `.bin` saved from it. A `.hex` file won't match —
+that one's text.
+
 If they don't agree, you get the chip's bytes under the buffer with every
 difference marked. Reseat the chip and go again before you trust either one.
 

@@ -41,7 +41,7 @@ pub use backend::{
     Availability, Backend, BackendId, CancelPolicy, Capabilities, ChipFamily, Identified, OpSet,
     Probe, ProbeInfo, Session, SpiMaster, TargetSpec,
 };
-pub use bench::{BackupReceipt, Bench, SavedBackup, WaiveReason};
+pub use bench::{BackupReceipt, Bench, SavedBackup, WaiveReason, sha256_hex};
 pub use chips::{
     ChipCatalog, ChipDetail, ChipEntry, ChipInfo, ChipKind, ChipList, ChipMemory, ChipSearch,
     ChipSocket, MemoryUnit, Programmer,
