@@ -13,7 +13,9 @@
 #   checks the app's own binary finds its libraries and its menu entry runs
 #   it; checks the udev rules and maintainer scripts the .deb ships, then
 #   removes it again and checks the rules went with it; then extracts the
-#   AppImage and runs the sidecar from inside it.
+#   AppImage and runs the sidecar from inside it. The app itself is started
+#   from both, on a virtual display, and its window read (#23,
+#   scripts/linux/start-app.sh).
 #   The bundles don't have to be built on the machine that checks them: CI
 #   builds on Ubuntu 22.04 and runs this there and again on 24.04 and 26.04.
 #
@@ -229,6 +231,14 @@ check_app() {
   [ "$(command -v "$cmd" || true)" = "$bin" ] || die "$desktop runs '$cmd', which isn't $bin"
 }
 
+# check_start <label> <program> <version>: the app starts, and its window
+# shows the page, its own version, the sidecar's, and a finished search.
+check_start() {
+  section "$1: start the app"
+  "$here/../linux/start-app.sh" "$2" "$3" || die "$1: the app didn't start properly"
+  echo "$1: started OK"
+}
+
 # The rules files the .deb ships: one for the XGecu programmers minipro
 # drives, one for the CH341A flashrom drives.
 MINIPRO_RULES=60-burnwright-minipro.rules
@@ -366,8 +376,9 @@ verify_linux() {
   grep -q zlib1g <<<"$(dpkg-deb -f "$deb" Depends)" || die "deb doesn't declare zlib1g"
   check_deb_scripts "$deb" "$listing"
 
-  local pkg status
+  local pkg status version
   pkg="$(dpkg-deb -f "$deb" Package)"
+  version="$(dpkg-deb -f "$deb" Version)"
   section "install the deb"
   # apt fails if the postinst does; the status shows it finished configuring.
   sudo apt-get install -y --no-install-recommends "$(realpath "$deb")"
@@ -379,6 +390,12 @@ verify_linux() {
   check_app_links /usr/bin/burnwright
   check_scan_worker ".deb (installed)" /usr/bin/burnwright
   check_notices ".deb (installed)" /usr/lib/burnwright
+  # After check_app, so nothing these bring along can hide a library the .deb
+  # forgot to ask for. fuse3 is for the AppImage, which mounts itself.
+  section "install what starting the app needs here"
+  sudo apt-get install -y --no-install-recommends \
+    xvfb xauth dbus at-spi2-core python3-gi gir1.2-atspi-2.0 fuse3
+  check_start ".deb (installed)" /usr/bin/burnwright "$version"
   check_libs "/usr/bin/$SIDECAR_NAME"
   check_sidecar ".deb (installed)" "/usr/bin/$SIDECAR_NAME" /usr/lib/burnwright/minipro
   check_libs "/usr/bin/$T76_SIDECAR_NAME"
@@ -423,6 +440,8 @@ verify_linux() {
   check_app_links "$root/usr/bin/burnwright"
   check_scan_worker "AppImage" "$root/usr/bin/burnwright"
   check_notices "AppImage" "$root/usr/lib/burnwright"
+  # The AppImage file itself, not the extracted copy: mounting is part of it.
+  check_start "AppImage" "$x/app.AppImage" "$version"
 }
 
 case "${1:-}" in
