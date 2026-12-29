@@ -7,6 +7,7 @@ Merge its release PR and `.github/workflows/release-please.yml` does the rest:
 2. **build** builds the minipro sidecar, runs `tauri-apps/tauri-action` on four runners, uploads the installers to that release, and checks the sidecar inside each one ([minipro-sidecar.md](minipro-sidecar.md)). On the two macOS runners it also signs and notarizes, if the Apple secrets are set ([below](#macos-signing-and-notarization)).
 3. **sources** uploads `minipro-sidecar-source_<version>.tar.gz`, the corresponding source for the bundled minipro.
 4. **checksums** downloads every asset on the release and uploads a `SHA256SUMS` file next to them.
+5. **announce** posts the version, the notes and the link to Discord, if the webhook is set ([below](#discord-announcement)).
 
 Don't tag or create releases by hand — release-please owns both.
 
@@ -63,6 +64,26 @@ gh release delete test-<run id> --yes
 A manual run signs and notarizes the macOS builds exactly like a real release does,
 if the secrets are set. That makes the dry run the place to prove a new certificate
 or API key works — before a release depends on it.
+
+## Discord announcement
+
+The last job posts the release to Discord — after the installers and `SHA256SUMS` are
+up, so the link always has something behind it. Drafts, pre-releases and manual runs
+aren't announced, and the message can't ping anyone.
+
+It needs one repo secret, `DISCORD_RELEASES_WEBHOOK`: the webhook's address. Without
+it the job says so and passes, which is where forks land. Anyone with the address can
+post as the webhook, so treat it like a password. This asks for it without putting it
+in your shell history:
+
+```bash
+gh secret set DISCORD_RELEASES_WEBHOOK --repo IamMrCupp/burnwright
+```
+
+A manual run of the workflow asks Discord whether the webhook exists and posts nothing.
+
+If the job fails, the release is still fine. Look in the channel first — a timeout can
+hide a post that worked — then use **Re-run failed jobs**.
 
 ## macOS signing and notarization
 
