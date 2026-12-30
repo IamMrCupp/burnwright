@@ -3213,3 +3213,64 @@ describe("fuses and lock bits", () => {
     }
   });
 });
+
+describe("comparing the buffer with a second file", () => {
+  const files = { "/dump.bin": ramp(16), "/good.bin": ramp(20, 1) };
+  async function rig(options: FakeEngineOptions = {}) {
+    const made = setup({ files, socket: socketWith("EEPROM16", ramp(16, 5)), ...options });
+    const pick = (path: string | null) => made.dialogs.open.mockResolvedValue(path);
+    pick("/dump.bin");
+    await made.controller.openFile();
+    return { ...made, pick };
+  }
+
+  it("shows the file, and changes neither", async () => {
+    const { controller, state, fake, pick } = await rig();
+    const before = state().buffer;
+    pick("/good.bin");
+    await controller.compareFile();
+    expect(state().diff).toEqual({ path: "/good.bin", read: ramp(20, 1) });
+    expect(state().buffer).toBe(before);
+    expect(fake.saved).toEqual({});
+    controller.closeDiff();
+    expect(state().diff).toBeNull();
+  });
+
+  it("holds the next dump against the same file, until a failed verify needs the space", async () => {
+    const { controller, state, pick, ready, idle } = await rig();
+    pick("/good.bin");
+    await controller.compareFile();
+    await ready("EEPROM16");
+    controller.run("read");
+    await idle();
+    expect(state().buffer?.bytes).toEqual(ramp(16, 5));
+    expect(state().diff).toMatchObject({ path: "/good.bin" });
+    controller.editBuffer(ramp(16, 9), true);
+    controller.run("verify");
+    await idle();
+    expect(state().diff).toMatchObject({ chip: "EEPROM16", after: "verify" });
+  });
+
+  it("does nothing without a buffer, a file, or a free moment", async () => {
+    const empty = setup({ files });
+    await empty.controller.compareFile();
+    expect(empty.dialogs.open).not.toHaveBeenCalled();
+
+    const { controller, state, pick, fake, ready, idle } = await rig();
+    pick(null);
+    await controller.compareFile();
+    expect(state().diff).toBeNull();
+    pick("/nope.bin");
+    await controller.compareFile();
+    expect(state().fileError).toContain("Couldn't open nope.bin");
+    expect(state().diff).toBeNull();
+    await ready("EEPROM16");
+    fake.hold();
+    controller.run("blank_check");
+    pick("/good.bin");
+    await controller.compareFile();
+    expect(state().diff).toBeNull();
+    fake.release();
+    await idle();
+  });
+});

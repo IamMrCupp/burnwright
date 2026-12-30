@@ -19,7 +19,7 @@ export interface HexDiffViewProps
 
 /**
  * Hex view of `a` with every byte that differs from `b` highlighted, a count
- * of differing bytes, and previous / next buttons that scroll between
+ * of differing bytes and the places they're in, and previous / next buttons that scroll between
  * differences. If `b` is longer, its extra bytes are shown after `a`'s,
  * marked missing; if `a` is longer, its tail is marked extra.
  */
@@ -134,7 +134,8 @@ function displayBuffer(a: Uint8Array, b: Uint8Array): Uint8Array {
 function summarize(diff: BufferDiff, aLabel: string, bLabel: string): string {
   if (diff.differingBytes === 0) return `${aLabel} and ${bLabel} match`;
   const n = diff.differingBytes;
-  const parts = [`${plural(n, "byte")} ${n === 1 ? "differs" : "differ"}`];
+  const places = diff.rangeCount > 1 ? ` in ${diff.rangeCount.toLocaleString()} places` : "";
+  const parts = [`${plural(n, "byte")} ${n === 1 ? "differs" : "differ"}${places}`];
   if (diff.changedBytes > 0 && diff.aLength !== diff.bLength) {
     parts.push(`${diff.changedBytes.toLocaleString()} changed`);
   }

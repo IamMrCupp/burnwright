@@ -45,7 +45,7 @@ describe("HexDiffView", () => {
     const a = ramp(64);
     render(<HexDiffView a={a} b={flip(a, 3, 4, 40)} aLabel="Read" bLabel="File" {...size} />);
 
-    expect(summary()).toBe("3 bytes differ");
+    expect(summary()).toBe("3 bytes differ in 2 places");
     expect(marked("hv-diff-changed")).toEqual([3, 4, 40]);
     for (const el of cellsAt(40)) {
       expect(el).toHaveClass("hv-diff-changed");
@@ -64,7 +64,7 @@ describe("HexDiffView", () => {
     const a = ramp(40);
     render(<HexDiffView a={a} b={flip(a.slice(0, 32), 1)} aLabel="Read" bLabel="File" {...size} />);
 
-    expect(summary()).toBe("9 bytes differ · 1 changed · Read has 8 extra bytes");
+    expect(summary()).toBe("9 bytes differ in 2 places · 1 changed · Read has 8 extra bytes");
     expect(marked("hv-diff-changed")).toEqual([1]);
     expect(marked("hv-diff-extra")).toEqual([32, 33, 34, 35, 36, 37, 38, 39]);
     expect(cellsAt(39)[0]).toHaveAttribute("title", "Not in File");
@@ -141,7 +141,7 @@ describe("HexDiffView", () => {
 
     rerender(<HexDiffView a={a} b={flip(a, 9, 20)} {...size} />);
     expect(screen.queryByText(/ of /)).toBeNull();
-    expect(summary()).toBe("2 bytes differ");
+    expect(summary()).toBe("2 bytes differ in 2 places");
     expect(marked("hv-diff-current")).toEqual([]);
   });
 
@@ -150,7 +150,7 @@ describe("HexDiffView", () => {
     const a = new Uint8Array(size16);
     const b = flip(a, 5, size16 - 1);
     render(<HexDiffView a={a} b={b} {...size} />);
-    expect(summary()).toBe("2 bytes differ");
+    expect(summary()).toBe("2 bytes differ in 2 places");
     expect(marked("hv-diff-changed")).toEqual([5]);
     fireEvent.click(next());
     fireEvent.click(next());

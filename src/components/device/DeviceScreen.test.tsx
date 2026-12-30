@@ -314,6 +314,29 @@ describe("programmer bar", () => {
     expect(await within(panel).findByText("1110 0010")).toBeInTheDocument();
   });
 
+  it("compares the buffer with a second file, sizes and all", async () => {
+    const good = Uint8Array.from({ length: 20 }, (_, i) => i);
+    const dump = good.slice(0, 16);
+    dump[3] = 0xaa;
+    dump[9] = 0xbb;
+    const { dialogs } = setup({ files: { "/dump.bin": dump, "/good.bin": good } });
+    expect(button("Compare…")).toBeDisabled();
+    dialogs.open.mockResolvedValue("/dump.bin");
+    click("Open…");
+    await waitFor(() => expect(button("Compare…")).toBeEnabled());
+    dialogs.open.mockResolvedValue("/good.bin");
+    click("Compare…");
+    const panel = await screen.findByRole("region", { name: "Differences" });
+    expect(within(panel).getByRole("heading")).toHaveTextContent("good.bin against the buffer");
+    expect(within(panel).getByRole("status")).toHaveTextContent(
+      "6 bytes differ in 3 places · 2 changed · File has 4 extra bytes",
+    );
+    fireEvent.click(within(panel).getByRole("button", { name: "Next difference" }));
+    expect(within(panel).getByText(/1 of 3 at/)).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("region", { name: "Differences" })).toBeNull();
+  });
+
   it("has no algorithm file control for a programmer that carries its own", async () => {
     setup();
     click("Detect");

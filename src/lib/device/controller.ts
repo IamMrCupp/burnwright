@@ -1436,6 +1436,39 @@ export class DeviceController {
 
   // --- diff and log ----------------------------------------------------
 
+  /**
+   * Pick a second file and show it against the buffer. The file is only
+   * read, and the buffer stays as it is.
+   */
+  compareFile = async (): Promise<void> => {
+    if (!this.state.buffer || this.state.running || this.state.fileBusy) return;
+    this.dispatch({ type: "file_started", what: "opening" });
+    try {
+      let path: string | null;
+      try {
+        path = await this.dialogs.open();
+        pathMasker.remember(path);
+      } catch (err) {
+        this.fileFailed(`Couldn't show the open dialog: ${errorMessage(err)}`);
+        return;
+      }
+      if (!path) return;
+      try {
+        const read = Uint8Array.from(await this.engine.loadImage(path));
+        this.dispatch({ type: "file_compared", diff: { path, read } });
+        this.dispatch({
+          type: "logged",
+          kind: "note",
+          text: `Comparing the buffer with ${path}: ${formatByteCount(read.length)}.`,
+        });
+      } catch (err) {
+        this.fileFailed(`Couldn't open ${fileName(path)}: ${errorMessage(err)}`);
+      }
+    } finally {
+      this.dispatch({ type: "file_finished" });
+    }
+  };
+
   closeDiff = (): void => {
     this.dispatch({ type: "diff_closed" });
   };
