@@ -32,7 +32,7 @@ tool read back what burnwright wrote. A dash means it wasn't tried.
 | W25Q128JV@SOIC8 | T48, firmware 00.1.35 | Ubuntu 26.04 | 0.27.0 | Yes | Yes | [#224](https://github.com/IamMrCupp/burnwright/pull/224) | @IamMrCupp |
 | W25Q128JV@SOIC8 | T76, firmware 00.1.17 | Ubuntu 26.04 | Test build before 0.28.0 | Yes | Yes | [#226](https://github.com/IamMrCupp/burnwright/pull/226) | @IamMrCupp |
 | W25Q128JV@SOIC8 | T76, firmware 00.1.17 | Ubuntu 26.04 | 0.37.0 | Yes | Yes | [#267](https://github.com/IamMrCupp/burnwright/pull/267) | @IamMrCupp |
-| W25Q128JV@SOIC8 | T48, firmware 00.1.35 | Ubuntu 26.04 | 0.37.1 | Yes | Yes | [#PRNUM](https://github.com/IamMrCupp/burnwright/pull/PRNUM) | @IamMrCupp |
+| W25Q128JV@SOIC8 | T48, firmware 00.1.35 | Ubuntu 26.04 | 0.37.1 | Yes | Yes | [#272](https://github.com/IamMrCupp/burnwright/pull/272) | @IamMrCupp |
 
 All four used the same chip in a SOIC-8 adapter, and all were erased and
 written from burnwright's own window. A few things to know about them:
