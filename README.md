@@ -64,6 +64,11 @@ what minipro said. No mystery failures.
 
 And the rest:
 
+- **[Test a logic chip](docs/using.md#test-a-logic-chip)**: pick a 74- or
+  4000-series part and get a verdict, with the wrong pins marked. Nobody's
+  tried it on a real programmer yet.
+- **[Compare two dumps](docs/using.md#compare-two-dumps)**: hold what you just
+  read up against a known-good file and step through the differences.
 - **More than one programmer plugged in?** Pick which one to use, and nothing
   lands on the other.
 - **"No programmer found" that explains itself** — a missing udev rule, the
