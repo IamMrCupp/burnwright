@@ -1,6 +1,7 @@
 // The device screen's words: how an operation ended, and what a
 // confirmation asks. Pure functions, so the copy is tested without a DOM.
 import {
+  algorithmUser,
   deviceMayBeInconsistent,
   errorMessage,
   isEngineError,
@@ -244,9 +245,9 @@ export function failureOutcome(
 
   if (kind === "missing_algorithms" || kind === "unusable_algorithms") {
     const model = programmer ?? "programmer";
-    // burnwright can point a T76 at a file; any other model (a T56) reads
-    // it from where its minipro looks.
-    const canChoose = programmerFromModel(programmer ?? "") === "t76";
+    // burnwright can point a T56 or T76 at a file. Without knowing which it
+    // is, all there is to say is where minipro looks.
+    const canChoose = algorithmUser(programmerFromModel(programmer ?? "")) !== null;
     if (kind === "missing_algorithms") {
       return {
         ...base,

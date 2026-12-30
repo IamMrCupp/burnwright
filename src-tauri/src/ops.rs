@@ -2,7 +2,7 @@
 //! time on each probe (and one scan of a dump, which holds no probe), cancel
 //! by operation id, the configured minipro and
 //! flashrom paths, the bundled minipros, the programmer the last detect
-//! found, the user's own algorithm file for a T76, where backups go, and the
+//! found, the user's own algorithm files for a T56 and a T76, where backups go, and the
 //! chip sessions the frontend has open.
 //!
 //! The frontend picks an id for every device operation and passes it along.
@@ -16,8 +16,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use engine::{
-    Bench, CancelHandle, ChipRead, EngineError, FlashromLocator, MiniproLocator, Probe, Session,
-    SpiMaster,
+    AlgorithmPaths, AlgorithmUser, Bench, CancelHandle, ChipRead, EngineError, FlashromLocator,
+    MiniproLocator, Probe, Session, SpiMaster,
 };
 
 /// How many early cancels to remember. Ids are random, so a stale one never
@@ -35,7 +35,7 @@ struct Inner {
     active: Vec<Active>,
     early_cancels: VecDeque<String>,
     minipro_path: Option<PathBuf>,
-    algorithm_path: Option<PathBuf>,
+    algorithm_paths: AlgorithmPaths,
     bundled: Bundled,
     programmer: Option<String>,
     usb: Option<String>,
@@ -198,16 +198,17 @@ impl DeviceOps {
         self.lock().minipro_path = path.filter(|p| !p.as_os_str().is_empty());
     }
 
-    /// The `algorithm.xml` chosen in the app for a T76, if any.
-    pub fn algorithm_path(&self) -> Option<PathBuf> {
-        self.lock().algorithm_path.clone()
+    /// The `algorithm.xml` files chosen in the app, one for each model that
+    /// takes one.
+    pub fn algorithm_paths(&self) -> AlgorithmPaths {
+        self.lock().algorithm_paths.clone()
     }
 
-    /// Set (or, with `None`, clear) the T76's algorithm file. It's the
-    /// user's own copy of XGecu's file, read where it lies: burnwright
+    /// Set (or, with `None`, clear) the algorithm file for `programmer`. It's
+    /// the user's own copy of XGecu's file, read where it lies: burnwright
     /// doesn't copy, ship or download it.
-    pub fn set_algorithm_path(&self, path: Option<PathBuf>) {
-        self.lock().algorithm_path = path.filter(|p| !p.as_os_str().is_empty());
+    pub fn set_algorithm_path(&self, programmer: AlgorithmUser, path: Option<PathBuf>) {
+        self.lock().algorithm_paths.set(programmer, path);
     }
 
     /// Record where the installer put minipro.
@@ -537,17 +538,17 @@ mod tests {
     #[test]
     fn algorithm_path_setting() {
         let ops = DeviceOps::default();
-        assert_eq!(ops.algorithm_path(), None);
-        ops.set_algorithm_path(Some("/home/me/algorithm.xml".into()));
-        assert_eq!(
-            ops.algorithm_path(),
-            Some(PathBuf::from("/home/me/algorithm.xml"))
-        );
-        ops.set_algorithm_path(Some(PathBuf::new()));
-        assert_eq!(ops.algorithm_path(), None);
-        ops.set_algorithm_path(Some("/x".into()));
-        ops.set_algorithm_path(None);
-        assert_eq!(ops.algorithm_path(), None);
+        let path = |user| ops.algorithm_paths().get(user).map(PathBuf::from);
+        assert_eq!(path(AlgorithmUser::T56), None);
+        ops.set_algorithm_path(AlgorithmUser::T56, Some("/home/me/t56.xml".into()));
+        assert_eq!(path(AlgorithmUser::T56), Some("/home/me/t56.xml".into()));
+        assert_eq!(path(AlgorithmUser::T76), None);
+        ops.set_algorithm_path(AlgorithmUser::T76, Some("/home/me/t76.xml".into()));
+        ops.set_algorithm_path(AlgorithmUser::T56, Some(PathBuf::new()));
+        assert_eq!(path(AlgorithmUser::T56), None);
+        assert_eq!(path(AlgorithmUser::T76), Some("/home/me/t76.xml".into()));
+        ops.set_algorithm_path(AlgorithmUser::T76, None);
+        assert_eq!(path(AlgorithmUser::T76), None);
     }
 
     #[test]

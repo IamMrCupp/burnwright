@@ -4,6 +4,7 @@
 
 - [Install](install.md) — which file, checksums, Windows drivers, macOS signing
 - [Using burnwright](using.md) — a chip from socket to saved file, then erase and write
+- [The T56](t56.md) — the algorithm file, and how to build it
 - [The T76](t76.md) — the algorithm file, which way the chip goes, USB on a Mac
 - [Troubleshooting](troubleshooting.md) — what the messages mean and what to do
 - [Linux](linux.md) — USB permissions, the `.deb`, the AppImage

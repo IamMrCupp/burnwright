@@ -154,9 +154,13 @@ describe("deviceNotices", () => {
       expect(deviceNotices(t76)).toEqual([]);
     });
 
-    it("is only ever about a T76", () => {
+    it("is said of a T56 too, and of nothing else", () => {
+      const [notice] = deviceNotices({ ...t48, programmer: "T56" }, none);
+      expect(notice.title).toBe("No algorithm file for the T56");
+      expect(notice.detail).toContain("on this T56 will fail");
+      expect(notice.detail).toContain("Choose your own copy below");
       expect(deviceNotices(t48, none)).toEqual([]);
-      expect(deviceNotices({ ...t48, programmer: "T56" }, none)).toEqual([]);
+      expect(deviceNotices({ ...t48, programmer: "TL866II+" }, none)).toEqual([]);
     });
 
     it("comes first: nothing works without it", () => {

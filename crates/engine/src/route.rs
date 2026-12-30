@@ -33,6 +33,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::algorithms::{AlgorithmPaths, AlgorithmUser};
 use crate::diagnose::known_programmer;
 use crate::locate::{MiniproBinary, MiniproSource};
 use crate::progress::Operation;
@@ -100,18 +101,20 @@ impl MiniproRoutes {
         }
     }
 
-    /// The binary for an operation on the chip, on the programmer `build`
-    /// drives: [`binary`](Self::binary), and for the T76 the user's own
-    /// `algorithm.xml` (`algorithms`, see [`crate::algorithms`]) passed as
-    /// `--algorithms`. Every other programmer runs as before: the stable
-    /// build's T56 takes a file in an older layout, and the rest carry
-    /// their bitstreams themselves.
-    pub fn for_operation(&self, build: MiniproBuild, algorithms: Option<&Path>) -> MiniproBinary {
-        let binary = self.binary(build).clone();
-        match build {
-            MiniproBuild::T76 => binary.with_algorithms(algorithms.map(Path::to_path_buf)),
-            MiniproBuild::Stable => binary,
-        }
+    /// The binary for an operation on the chip, on the programmer minipro
+    /// calls `model`: [`binary`](Self::binary) for its build, and for a T56
+    /// or T76 the user's own `algorithm.xml` for that model passed as
+    /// `--algorithms` (see [`crate::algorithms`]). The other programmers
+    /// carry their bitstreams themselves and never get one. Neither does an
+    /// unknown model (`None`), which goes to the stable build.
+    pub fn for_operation(&self, model: Option<&str>, algorithms: &AlgorithmPaths) -> MiniproBinary {
+        let build = model.map(MiniproBuild::for_programmer).unwrap_or_default();
+        let file = model
+            .and_then(AlgorithmUser::for_programmer)
+            .and_then(|user| algorithms.get(user));
+        self.binary(build)
+            .clone()
+            .with_algorithms(file.map(Path::to_path_buf))
     }
 
     /// Tie every run to the programmer `usb` names, an
@@ -273,31 +276,53 @@ mod tests {
     }
 
     #[test]
-    fn only_t76_operations_get_the_algorithm_file() {
-        let file = Path::new("/home/me/algorithm.xml");
+    fn a_t56_and_a_t76_each_get_their_own_algorithm_file() {
+        let mut files = AlgorithmPaths::default();
+        files.set(AlgorithmUser::T56, Some("/home/me/t56.xml".into()));
+        files.set(AlgorithmUser::T76, Some("/home/me/t76.xml".into()));
         let split = MiniproRoutes::split(
             MiniproBinary::new("/opt/stable"),
             MiniproBinary::new("/opt/t76"),
         );
-        let t76 = split.for_operation(MiniproBuild::T76, Some(file));
+        let t76 = split.for_operation(Some("T76"), &files);
         assert_eq!(t76.program(), Path::new("/opt/t76"));
-        assert_eq!(t76.algorithms(), Some(file));
-        let stable = split.for_operation(MiniproBuild::Stable, Some(file));
-        assert_eq!(stable.program(), Path::new("/opt/stable"));
-        assert_eq!(stable.algorithms(), None);
-        // No file chosen: minipro searches for itself.
+        assert_eq!(t76.algorithms(), Some(Path::new("/home/me/t76.xml")));
+        // The T56 shares the stable build with programmers that take none.
+        let t56 = split.for_operation(Some("T56"), &files);
+        assert_eq!(t56.program(), Path::new("/opt/stable"));
+        assert_eq!(t56.algorithms(), Some(Path::new("/home/me/t56.xml")));
+        for model in [Some("T48"), Some("TL866II+"), Some("TL866A"), None] {
+            let other = split.for_operation(model, &files);
+            assert_eq!(other.program(), Path::new("/opt/stable"));
+            assert_eq!(other.algorithms(), None, "{model:?}");
+        }
+
+        // One model's file is never handed to the other: with none of its
+        // own, minipro searches for itself.
+        let mut only_t76 = files.clone();
+        only_t76.set(AlgorithmUser::T56, None);
         assert_eq!(
-            split.for_operation(MiniproBuild::T76, None).algorithms(),
+            split.for_operation(Some("T56"), &only_t76).algorithms(),
             None
         );
+        let mut only_t56 = files.clone();
+        only_t56.set(AlgorithmUser::T76, None);
+        assert_eq!(
+            split.for_operation(Some("T76"), &only_t56).algorithms(),
+            None
+        );
+
         // The routes themselves are untouched: chip queries don't get it.
         assert_eq!(split.binary(MiniproBuild::T76).algorithms(), None);
+        assert_eq!(split.binary(MiniproBuild::Stable).algorithms(), None);
 
-        // A minipro of the user's own drives the T76 too, with the file.
+        // A minipro of the user's own drives both, with the same files.
         let single = MiniproRoutes::single(MiniproBinary::new("/opt/minipro"));
-        let t76 = single.for_operation(MiniproBuild::T76, Some(file));
-        assert_eq!(t76.program(), Path::new("/opt/minipro"));
-        assert_eq!(t76.algorithms(), Some(file));
+        for (model, file) in [("T56", "/home/me/t56.xml"), ("T76", "/home/me/t76.xml")] {
+            let own = single.for_operation(Some(model), &files);
+            assert_eq!(own.program(), Path::new("/opt/minipro"));
+            assert_eq!(own.algorithms(), Some(Path::new(file)));
+        }
     }
 
     #[test]

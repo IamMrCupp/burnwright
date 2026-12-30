@@ -51,10 +51,11 @@ region, which makes a 16,777,216-byte dump come out at 16,780,288.
 [testing-on-hardware.md](testing-on-hardware.md#the-read-test) covers comparing
 the two.
 
-## T76: "No algorithm file"
+## T56 or T76: "No algorithm file"
 
 It needs your own copy of XGecu's `algorithm.xml`. Choose it once and
-burnwright remembers it: [t76.md](t76.md#the-algorithm-file).
+burnwright remembers it: [t56.md](t56.md#the-algorithm-file) or
+[t76.md](t76.md#the-algorithm-file). They each need their own.
 
 ## Still stuck?
 

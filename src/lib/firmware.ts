@@ -1,8 +1,9 @@
 // Turns the warnings minipro prints about a detected programmer (carried on
 // `DeviceInfo`) into what the UI says after a successful detect, along with
-// what burnwright can see for itself: a T76 with no algorithm file.
+// what burnwright can see for itself: a T56 or T76 with no algorithm file.
 import {
   algorithmFileMissing,
+  algorithmUser,
   programmerFromModel,
   type AlgorithmFile,
   type DeviceInfo,
@@ -20,8 +21,8 @@ export interface DeviceNotice {
 
 /**
  * Everything worth saying about `device`, most important first.
- * `algorithms` is where the T76's `algorithm.xml` stands, when the engine
- * has been asked; it's ignored for every other programmer.
+ * `algorithms` is where the `algorithm.xml` for a T56 or T76 stands, when the
+ * engine has been asked; it's ignored for every other programmer.
  */
 export function deviceNotices(
   device: DeviceInfo,
@@ -45,14 +46,14 @@ export function deviceNotices(
 }
 
 /**
- * A T76 that minipro will find no `algorithm.xml` for: every chip operation
- * is going to fail, so say so before the first one does.
+ * A T56 or T76 that minipro will find no `algorithm.xml` for: every chip
+ * operation is going to fail, so say so before the first one does.
  */
 function algorithmNotice(
   device: DeviceInfo,
   algorithms: AlgorithmFile | null,
 ): DeviceNotice | null {
-  if (programmerFromModel(device.programmer) !== "t76") return null;
+  if (!algorithmUser(programmerFromModel(device.programmer))) return null;
   if (!algorithms || !algorithmFileMissing(algorithms)) return null;
   const { programmer } = device;
   const until = `Until there is one, every read, write, erase and chip check on this ${programmer} will fail before anything is read or written.`;

@@ -2,8 +2,8 @@
 //!
 //! A thin adapter over [`MiniproEngine`]. It picks the minipro build for the
 //! probe's programmer model the same way [`route`](crate::route) does, so a
-//! T76 runs on the T76 build (with the user's algorithm file, when one is
-//! set) and everything else on the stable one.
+//! T76 runs on the T76 build and everything else on the stable one. A T56 or
+//! T76 also gets the user's algorithm file for that model, when one is set.
 //!
 //! | `Backend`     | minipro                                   |
 //! |---------------|-------------------------------------------|
@@ -20,21 +20,20 @@
 //! minipro checks the chip's ID itself at the start of every operation, so a
 //! `-D` first would be a second run that finds out nothing new.
 
-use std::path::PathBuf;
-
+use crate::algorithms::AlgorithmPaths;
 use crate::backend::{
     Availability, Backend, BackendId, CancelPolicy, Capabilities, ChipFamily, Identified, OpSet,
     Probe, ProbeInfo, Session, TargetSpec,
 };
 use crate::cli::ChipId;
-use crate::route::{self, MiniproBuild, MiniproRoutes};
+use crate::route::{self, MiniproRoutes};
 use crate::{Engine, EngineError, EngineResult, MemoryKind, MiniproEngine, OpContext};
 
 /// The minipro CLI as a [`Backend`].
 #[derive(Debug, Clone)]
 pub struct MiniproBackend {
     routes: MiniproRoutes,
-    algorithms: Option<PathBuf>,
+    algorithms: AlgorithmPaths,
 }
 
 impl MiniproBackend {
@@ -42,32 +41,27 @@ impl MiniproBackend {
     pub fn new(routes: MiniproRoutes) -> Self {
         Self {
             routes,
-            algorithms: None,
+            algorithms: AlgorithmPaths::default(),
         }
     }
 
-    /// Point T76 operations at the user's own `algorithm.xml`. `None` leaves
-    /// minipro to its own search. Other programmers never get the file (see
-    /// [`MiniproRoutes::for_operation`]).
-    pub fn with_algorithms(mut self, file: Option<PathBuf>) -> Self {
-        self.algorithms = file;
+    /// Point T56 and T76 operations at the user's own `algorithm.xml` for
+    /// that model. With none set, minipro does its own search. Other
+    /// programmers never get a file (see [`MiniproRoutes::for_operation`]).
+    pub fn with_algorithms(mut self, files: AlgorithmPaths) -> Self {
+        self.algorithms = files;
         self
     }
 
     /// The engine for the programmer `probe` names: the build that drives
-    /// that model, pointed at the algorithm file when it's a T76. For the
+    /// that model, pointed at that model's algorithm file if it takes one. For the
     /// minipro features [`Backend`] has no word for, like the pin test.
     pub fn engine(&self, probe: &Probe) -> EngineResult<MiniproEngine> {
         match probe {
-            Probe::Xgecu { model } => {
-                let build = model
-                    .as_deref()
-                    .map(MiniproBuild::for_programmer)
-                    .unwrap_or_default();
-                Ok(MiniproEngine::new(
-                    self.routes.for_operation(build, self.algorithms.as_deref()),
-                ))
-            }
+            Probe::Xgecu { model } => Ok(MiniproEngine::new(
+                self.routes
+                    .for_operation(model.as_deref(), &self.algorithms),
+            )),
             other => Err(EngineError::InvalidInput(format!(
                 "minipro drives XGecu programmers only, not {other:?}"
             ))),
@@ -241,7 +235,7 @@ impl Backend for MiniproBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MiniproBinary;
+    use crate::{AlgorithmUser, MiniproBinary};
 
     fn backend() -> MiniproBackend {
         MiniproBackend::new(MiniproRoutes::split(
@@ -266,28 +260,24 @@ mod tests {
     }
 
     #[test]
-    fn only_a_t76_gets_the_algorithm_file() {
-        let file = std::path::Path::new("/home/me/algorithm.xml");
-        let b = backend().with_algorithms(Some(file.to_path_buf()));
-        let t76 = b
-            .engine(&Probe::Xgecu {
-                model: Some("T76".into()),
-            })
-            .unwrap();
-        assert_eq!(t76.binary().algorithms(), Some(file));
-        let t48 = b
-            .engine(&Probe::Xgecu {
-                model: Some("T48".into()),
-            })
-            .unwrap();
-        assert_eq!(t48.binary().algorithms(), None);
+    fn the_probe_model_picks_the_algorithm_file() {
+        let mut files = AlgorithmPaths::default();
+        files.set(AlgorithmUser::T56, Some("/home/me/t56.xml".into()));
+        files.set(AlgorithmUser::T76, Some("/home/me/t76.xml".into()));
+        let b = backend().with_algorithms(files);
+        let seen = |b: &MiniproBackend, model: Option<&str>| {
+            let probe = Probe::Xgecu {
+                model: model.map(String::from),
+            };
+            let engine = b.engine(&probe).unwrap();
+            engine.binary().algorithms().map(|p| p.to_path_buf())
+        };
+        assert_eq!(seen(&b, Some("T56")), Some("/home/me/t56.xml".into()));
+        assert_eq!(seen(&b, Some("T76")), Some("/home/me/t76.xml".into()));
+        assert_eq!(seen(&b, Some("T48")), None);
+        assert_eq!(seen(&b, None), None);
         // None chosen: minipro searches for itself.
-        let plain = backend()
-            .engine(&Probe::Xgecu {
-                model: Some("T76".into()),
-            })
-            .unwrap();
-        assert_eq!(plain.binary().algorithms(), None);
+        assert_eq!(seen(&backend(), Some("T76")), None);
     }
 
     #[test]

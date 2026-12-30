@@ -142,6 +142,18 @@ describe("a T76 operation that fails for want of its algorithm file", () => {
     expect(missing.title).toBe("No algorithm file for the T76");
     expect(unusable.title).toBe("minipro can't use the algorithm file");
   });
+
+  it("sends a T56 owner to the same button", () => {
+    for (const kind of ["missing_algorithms", "unusable_algorithms"]) {
+      const outcome = failureOutcome("read", "X", error(kind, "minipro said so"), NO_OVERRIDES, "T56");
+      expect(outcome.details.join(" "), kind).toContain(
+        '"Choose file…" under Algorithm file in the Programmer panel',
+      );
+    }
+    // Not knowing the model, there's no button to send anyone to.
+    const unknown = failureOutcome("read", "X", error("missing_algorithms", "x"), NO_OVERRIDES);
+    expect(unknown.details.join(" ")).not.toContain("Choose file…");
+  });
 });
 
 

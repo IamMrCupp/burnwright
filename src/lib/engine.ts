@@ -18,9 +18,9 @@
 // to say whose list to use. The lists are cached in the Rust side, so
 // `searchChips` is safe to call on every keystroke.
 //
-// A T76 needs XGecu's `algorithm.xml` (FPGA bitstreams from the Xgpro
+// A T56 or T76 needs XGecu's `algorithm.xml` (FPGA bitstreams from the Xgpro
 // package) before it can work on a chip. burnwright never ships or downloads
-// it. `setAlgorithmPath` points minipro at the user's own copy,
+// it. `setAlgorithmPath` points minipro at the user's own copy for one model,
 // `algorithmFile` says whether minipro will find one, and an operation that
 // fails for want of it rejects with `missing_algorithms`.
 //
@@ -515,7 +515,22 @@ export interface FlashromStatus {
 }
 
 /**
- * Where the T76's `algorithm.xml` stands (mirrors `engine::AlgorithmFile`).
+ * The programmers that take their bitstreams from `algorithm.xml` (mirrors
+ * `engine::AlgorithmUser`). They have a file each: the bitstreams go with a
+ * firmware version, and one model's are no use to the other.
+ */
+export type AlgorithmUser = Extract<Programmer, "t56" | "t76">;
+
+/** Every `AlgorithmUser`. */
+export const ALGORITHM_USERS: readonly AlgorithmUser[] = ["t56", "t76"];
+
+/** `model` as an `AlgorithmUser`, or `null` for one that needs no file. */
+export function algorithmUser(model: Programmer | null): AlgorithmUser | null {
+  return ALGORITHM_USERS.find((user) => user === model) ?? null;
+}
+
+/**
+ * Where one programmer's `algorithm.xml` stands (mirrors `engine::AlgorithmFile`).
  * It's XGecu's file: burnwright reads the user's own copy where it lies.
  */
 export interface AlgorithmFile {
@@ -534,7 +549,7 @@ export interface AlgorithmFile {
 }
 
 /**
- * Whether a T76 chip operation is sure to fail for want of the file. `false`
+ * Whether a chip operation is sure to fail for want of the file. `false`
  * when there is one, and when burnwright can't tell where minipro looks.
  */
 export function algorithmFileMissing(file: AlgorithmFile): boolean {
@@ -868,15 +883,17 @@ export const engine = {
    */
   setMiniproPath: (path: string | null): Promise<MiniproLocation> =>
     invoke("set_minipro_path", { path }),
-  /** Whether minipro will find an `algorithm.xml` for a T76. Never rejects. */
-  algorithmFile: (): Promise<AlgorithmFile> => invoke("algorithm_file"),
+  /** Whether minipro will find an `algorithm.xml` for `programmer`. Never rejects. */
+  algorithmFile: (programmer: AlgorithmUser): Promise<AlgorithmFile> =>
+    invoke("algorithm_file", { programmer }),
   /**
-   * Point T76 operations at the user's own `algorithm.xml` for this session
-   * (`null` goes back to minipro's own search). The file is read where it
-   * is; nothing is copied. Resolves to the new state.
+   * Point operations on `programmer` at the user's own `algorithm.xml` for
+   * this session (`null` goes back to minipro's own search). The other
+   * model's file is left alone. The file is read where it is; nothing is
+   * copied. Resolves to the new state.
    */
-  setAlgorithmPath: (path: string | null): Promise<AlgorithmFile> =>
-    invoke("set_algorithm_path", { path }),
+  setAlgorithmPath: (programmer: AlgorithmUser, path: string | null): Promise<AlgorithmFile> =>
+    invoke("set_algorithm_path", { programmer, path }),
   /**
    * Ask the OS why no programmer was found: which known programmers are on
    * USB, and what's in the way of each. Call it after `detect` rejects with

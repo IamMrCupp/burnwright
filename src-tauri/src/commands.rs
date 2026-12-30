@@ -30,9 +30,9 @@
 //! `op_id`, run alongside a device operation, and work with nothing plugged
 //! in. The lists live in a Tauri-managed [`ChipCatalog`].
 //!
-//! A T76 needs XGecu's `algorithm.xml` before it can work on a chip, and
-//! burnwright never supplies it. [`set_algorithm_path`] points minipro at the
-//! user's own copy for T76 operations; [`algorithm_file`] says whether
+//! A T56 or T76 needs XGecu's `algorithm.xml` before it can work on a chip,
+//! and burnwright never supplies it. [`set_algorithm_path`] points minipro at
+//! the user's own copy, one for each model; [`algorithm_file`] says whether
 //! minipro will find one. An operation that fails for want of it rejects
 //! with `missing_algorithms`, or `unusable_algorithms` when the file has
 //! nothing for the chip.
@@ -46,9 +46,9 @@ use std::path::PathBuf;
 
 use engine::diagnose::Diagnosis;
 use engine::{
-    AlgorithmFile, AlgorithmSearch, AttachedProgrammer, BackupReceipt, Bench, ChipCatalog,
-    ChipCheck, ChipInfo, ChipList, ChipRead, ChipSearch, DeviceInfo, DeviceState, Engine,
-    EngineError, EngineResult, ImageFormat, MemoryKind, MiniproBackend, MiniproBuild,
+    AlgorithmFile, AlgorithmSearch, AlgorithmUser, AttachedProgrammer, BackupReceipt, Bench,
+    ChipCatalog, ChipCheck, ChipInfo, ChipList, ChipRead, ChipSearch, DeviceInfo, DeviceState,
+    Engine, EngineError, EngineResult, ImageFormat, MemoryKind, MiniproBackend, MiniproBuild,
     MiniproEngine, MiniproRoutes, MiniproSource, OpContext, Overrides, Probe, Programmer,
     ProgressEvent, Session, SpiDetect, SpiPins, SpiSpeed,
 };
@@ -115,9 +115,9 @@ impl From<EngineError> for CommandError {
 pub(crate) type CommandResult<T> = Result<T, CommandError>;
 
 /// The minipro backend as the app is set up right now: the binaries the
-/// locator finds, and the user's algorithm file for a T76.
+/// locator finds, and the user's algorithm files for a T56 and a T76.
 pub(crate) fn minipro_backend(ops: &DeviceOps) -> CommandResult<MiniproBackend> {
-    Ok(MiniproBackend::new(locate_routes(ops)?).with_algorithms(ops.algorithm_path()))
+    Ok(MiniproBackend::new(locate_routes(ops)?).with_algorithms(ops.algorithm_paths()))
 }
 
 /// Run one operation on the chip in the programmer's socket, through
@@ -157,7 +157,7 @@ where
 
 /// Run one minipro operation that [`Bench`] has no word for (the chip check
 /// with its pin test): find minipro (the build the last detected programmer
-/// needs, pointed at the user's algorithm file when that programmer is a
+/// needs, pointed at the user's algorithm file for it when it's a T56 or
 /// T76), claim the programmer, then run `op` on a blocking thread with
 /// progress going to `sink` and the checks in `overrides` off.
 async fn run_op<T, S, F>(
@@ -728,35 +728,40 @@ pub fn set_minipro_path(
     locate(&ops)
 }
 
-/// Whether minipro will find an `algorithm.xml` for a T76, without running
-/// it: the file chosen in the app, or failing that the first of minipro's
+/// Whether minipro will find an `algorithm.xml` for `programmer`, without
+/// running it: the file chosen in the app, or failing that the first of minipro's
 /// own places that has one. Never fails; a minipro whose share directory
 /// burnwright doesn't know just has no `default_path`.
 #[tauri::command]
-pub fn algorithm_file(ops: State<'_, DeviceOps>) -> AlgorithmFile {
-    algorithm_status(&ops)
+pub fn algorithm_file(ops: State<'_, DeviceOps>, programmer: AlgorithmUser) -> AlgorithmFile {
+    algorithm_status(&ops, programmer)
 }
 
-fn algorithm_status(ops: &DeviceOps) -> AlgorithmFile {
+fn algorithm_status(ops: &DeviceOps, programmer: AlgorithmUser) -> AlgorithmFile {
     // The share directory is only known for a minipro burnwright built.
     let bundled = ops
         .locator()
         .locate_routes()
-        .is_ok_and(|routes| routes.binary(MiniproBuild::T76).source() == MiniproSource::Sidecar);
+        .is_ok_and(|routes| routes.binary(programmer.build()).source() == MiniproSource::Sidecar);
     AlgorithmSearch::from_env()
-        .configured(ops.algorithm_path())
+        .configured(ops.algorithm_paths().get(programmer).map(PathBuf::from))
         .share_dir(engine::algorithms::share_dir(bundled))
         .status()
 }
 
-/// Point T76 operations at the user's own `algorithm.xml` (`None` or `""`
-/// goes back to minipro's own search). The file is passed to minipro as
+/// Point operations on `programmer` at the user's own `algorithm.xml` (`None`
+/// or `""` goes back to minipro's own search). The T56 and the T76 have one
+/// each, and setting one leaves the other alone. The file is passed to minipro as
 /// `--algorithms` and read where it lies; nothing is copied. Returns the new
 /// state. Kept for the session; the frontend remembers it between runs.
 #[tauri::command]
-pub fn set_algorithm_path(ops: State<'_, DeviceOps>, path: Option<String>) -> AlgorithmFile {
-    ops.set_algorithm_path(path.map(PathBuf::from));
-    algorithm_status(&ops)
+pub fn set_algorithm_path(
+    ops: State<'_, DeviceOps>,
+    programmer: AlgorithmUser,
+    path: Option<String>,
+) -> AlgorithmFile {
+    ops.set_algorithm_path(programmer, path.map(PathBuf::from));
+    algorithm_status(&ops, programmer)
 }
 
 /// Load an image file (raw `.bin` or Intel HEX) as a flat byte buffer
@@ -1019,10 +1024,11 @@ mod tests {
     }
 
     #[test]
-    fn run_op_points_only_a_t76_at_the_algorithm_file() {
+    fn run_op_points_a_t56_and_a_t76_at_their_own_algorithm_files() {
         let ops = DeviceOps::default();
         ops.set_minipro_path(Some(std::env::current_exe().unwrap()));
-        ops.set_algorithm_path(Some("/home/me/algorithm.xml".into()));
+        ops.set_algorithm_path(AlgorithmUser::T56, Some("/home/me/t56.xml".into()));
+        ops.set_algorithm_path(AlgorithmUser::T76, Some("/home/me/t76.xml".into()));
         let seen = |ops: &DeviceOps| {
             tauri::async_runtime::block_on(run_op(
                 ops,
@@ -1037,9 +1043,11 @@ mod tests {
         assert_eq!(seen(&ops), None);
         ops.set_programmer("T48");
         assert_eq!(seen(&ops), None);
+        ops.set_programmer("T56");
+        assert_eq!(seen(&ops), Some(PathBuf::from("/home/me/t56.xml")));
         ops.set_programmer("T76");
-        assert_eq!(seen(&ops), Some(PathBuf::from("/home/me/algorithm.xml")));
-        ops.set_algorithm_path(None);
+        assert_eq!(seen(&ops), Some(PathBuf::from("/home/me/t76.xml")));
+        ops.set_algorithm_path(AlgorithmUser::T76, None);
         assert_eq!(seen(&ops), None);
     }
 
@@ -1053,14 +1061,17 @@ mod tests {
 
         let ops = DeviceOps::default();
         ops.set_minipro_path(Some(std::env::current_exe().unwrap()));
-        ops.set_algorithm_path(Some(file.clone()));
-        let status = algorithm_status(&ops);
+        ops.set_algorithm_path(AlgorithmUser::T56, Some(file.clone()));
+        let status = algorithm_status(&ops, AlgorithmUser::T56);
         assert_eq!(status.configured, Some(file.clone()));
         assert_eq!(status.found, Some(file.clone()));
         assert!(!status.is_missing());
+        // The T76's is a setting of its own.
+        let other = algorithm_status(&ops, AlgorithmUser::T76);
+        assert_eq!(other.configured, None);
 
         std::fs::remove_file(&file).unwrap();
-        let status = algorithm_status(&ops);
+        let status = algorithm_status(&ops, AlgorithmUser::T56);
         assert_eq!(status.configured, Some(file));
         assert_eq!(status.found, None);
         assert!(status.is_missing(), "a chosen file that's gone is missing");
@@ -1068,7 +1079,7 @@ mod tests {
     }
 
     #[test]
-    fn the_bundled_t76_minipro_has_a_known_default_path() {
+    fn the_bundled_minipros_have_a_known_default_path() {
         let ops = bundled_ops();
         if !runs_the_bundled_minipro(&ops) || cfg!(windows) {
             eprintln!("skipped: not the bundled minipro on Linux or macOS");
@@ -1078,13 +1089,17 @@ mod tests {
             eprintln!("skipped: MINIPRO_HOME is set");
             return;
         }
-        assert_eq!(
-            algorithm_status(&ops).default_path,
-            Some(PathBuf::from("/usr/local/share/minipro/algorithm.xml"))
-        );
+        for user in [AlgorithmUser::T56, AlgorithmUser::T76] {
+            assert_eq!(
+                algorithm_status(&ops, user).default_path,
+                Some(PathBuf::from("/usr/local/share/minipro/algorithm.xml"))
+            );
+        }
         // A minipro of the user's own was built with a prefix of its own.
         ops.set_minipro_path(Some(std::env::current_exe().unwrap()));
-        assert_eq!(algorithm_status(&ops).default_path, None);
+        for user in [AlgorithmUser::T56, AlgorithmUser::T76] {
+            assert_eq!(algorithm_status(&ops, user).default_path, None);
+        }
     }
 
     #[test]
@@ -1450,10 +1465,11 @@ mod tests {
     }
 
     #[test]
-    fn chip_commands_point_only_a_t76_at_the_algorithm_file() {
+    fn chip_commands_point_a_t56_and_a_t76_at_their_own_algorithm_files() {
         let ops = DeviceOps::default();
         ops.set_minipro_path(Some(std::env::current_exe().unwrap()));
-        ops.set_algorithm_path(Some("/home/me/algorithm.xml".into()));
+        ops.set_algorithm_path(AlgorithmUser::T56, Some("/home/me/t56.xml".into()));
+        ops.set_algorithm_path(AlgorithmUser::T76, Some("/home/me/t76.xml".into()));
         let seen = |ops: &DeviceOps| {
             on_chip(ops, "W25Q32BV@SOIC8", |_, backend, session, _| {
                 let engine = backend.engine(session.probe())?;
@@ -1462,8 +1478,12 @@ mod tests {
             .unwrap()
         };
         assert_eq!(seen(&ops), None);
+        ops.set_programmer("T48");
+        assert_eq!(seen(&ops), None);
+        ops.set_programmer("T56");
+        assert_eq!(seen(&ops), Some(PathBuf::from("/home/me/t56.xml")));
         ops.set_programmer("T76");
-        assert_eq!(seen(&ops), Some(PathBuf::from("/home/me/algorithm.xml")));
+        assert_eq!(seen(&ops), Some(PathBuf::from("/home/me/t76.xml")));
     }
 
     #[test]

@@ -36,7 +36,7 @@ pub mod process;
 pub mod progress;
 pub mod route;
 
-pub use algorithms::{AlgorithmFile, AlgorithmSearch};
+pub use algorithms::{AlgorithmFile, AlgorithmPaths, AlgorithmSearch, AlgorithmUser};
 pub use backend::{
     Availability, Backend, BackendId, CancelPolicy, Capabilities, ChipFamily, Identified, OpSet,
     Probe, ProbeInfo, Session, SpiMaster, TargetSpec,

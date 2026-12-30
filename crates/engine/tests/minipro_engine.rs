@@ -21,10 +21,11 @@ use std::time::{Duration, Instant};
 
 use engine::route::{USB_DEVICE_ENV, USB_LIST_ENV};
 use engine::{
-    Bench, ChipCatalog, ChipCheck, ChipId, ChipKind, ChipSocket, DeviceInfo, DeviceState, Engine,
-    EngineError, FirmwareStatus, MemoryKind, MiniproBackend, MiniproBinary, MiniproBuild,
-    MiniproEngine, MiniproLocator, MiniproRoutes, OpContext, Operation, Overrides, PinCheck, Probe,
-    Programmer, ProgressEvent, SpiPins, SpiSpeed, Stage, WaiveReason,
+    AlgorithmPaths, AlgorithmUser, Bench, ChipCatalog, ChipCheck, ChipId, ChipKind, ChipSocket,
+    DeviceInfo, DeviceState, Engine, EngineError, FirmwareStatus, MemoryKind, MiniproBackend,
+    MiniproBinary, MiniproBuild, MiniproEngine, MiniproLocator, MiniproRoutes, OpContext,
+    Operation, Overrides, PinCheck, Probe, Programmer, ProgressEvent, SpiPins, SpiSpeed, Stage,
+    WaiveReason,
 };
 
 mod common;
@@ -150,8 +151,8 @@ fn main() {
             a_t76_without_an_algorithm_file_says_so_for_every_operation,
         ),
         (
-            "a_chosen_algorithm_file_goes_to_t76_operations_only",
-            a_chosen_algorithm_file_goes_to_t76_operations_only,
+            "a_chosen_algorithm_file_goes_to_its_own_programmer_only",
+            a_chosen_algorithm_file_goes_to_its_own_programmer_only,
         ),
         (
             "a_chosen_algorithm_file_that_is_gone_is_named",
@@ -206,8 +207,8 @@ fn main() {
             a_minipro_that_is_not_ours_gets_no_spi_speed,
         ),
         (
-            "the_bench_sends_a_t76_the_algorithm_file",
-            the_bench_sends_a_t76_the_algorithm_file,
+            "the_bench_sends_each_programmer_its_algorithm_file",
+            the_bench_sends_each_programmer_its_algorithm_file,
         ),
         (
             "cancelling_a_write_flags_the_device",
@@ -1022,41 +1023,53 @@ fn a_t76_without_an_algorithm_file_says_so_for_every_operation() {
     assert_eq!(f.calls(), vec![args(&["-p", PART, "-E"])]);
 }
 
-fn a_chosen_algorithm_file_goes_to_t76_operations_only() {
-    let file = std::path::Path::new("/home/me/xgecu/algorithm.xml");
+fn a_chosen_algorithm_file_goes_to_its_own_programmer_only() {
+    let mut files = AlgorithmPaths::default();
+    files.set(AlgorithmUser::T56, Some("/home/me/xgecu/t56.xml".into()));
+    files.set(AlgorithmUser::T76, Some("/home/me/xgecu/t76.xml".into()));
     let stable = Fake::new("alg-route-stable").fixture("t48_read_id.stderr");
     let t76 = Fake::new("alg-route-t76").fixture("t48_read_id.stderr");
     let routes = MiniproRoutes::split(stable.binary.clone(), t76.binary.clone());
-
-    let engine = MiniproEngine::new(routes.for_operation(MiniproBuild::T76, Some(file)));
-    engine.check_chip(PART, false, &ctx()).unwrap();
-    engine.erase(PART, &ctx()).unwrap();
-    let with_file = |rest: &[&str]| {
-        let mut call = args(&["--algorithms", "/home/me/xgecu/algorithm.xml"]);
+    let with_file = |file: &str, rest: &[&str]| {
+        let mut call = args(&["--algorithms", file]);
         call.extend(args(rest));
         call
     };
+
+    let engine = MiniproEngine::new(routes.for_operation(Some("T76"), &files));
+    engine.check_chip(PART, false, &ctx()).unwrap();
+    engine.erase(PART, &ctx()).unwrap();
     assert_eq!(
         t76.calls(),
         vec![
-            with_file(&["-p", PART, "-D"]),
-            with_file(&["-p", PART, "-E"])
+            with_file("/home/me/xgecu/t76.xml", &["-p", PART, "-D"]),
+            with_file("/home/me/xgecu/t76.xml", &["-p", PART, "-E"])
         ]
     );
 
-    // A T48 on the stable build never sees it.
-    let engine = MiniproEngine::new(routes.for_operation(MiniproBuild::Stable, Some(file)));
-    engine.check_chip(PART, false, &ctx()).unwrap();
-    assert_eq!(stable.calls(), vec![args(&["-p", PART, "-D"])]);
+    // A T56 gets its own file on the stable build. A T48 on that same build
+    // never sees one.
+    for model in ["T56", "T48"] {
+        MiniproEngine::new(routes.for_operation(Some(model), &files))
+            .check_chip(PART, false, &ctx())
+            .unwrap();
+    }
+    assert_eq!(
+        stable.calls(),
+        vec![
+            with_file("/home/me/xgecu/t56.xml", &["-p", PART, "-D"]),
+            args(&["-p", PART, "-D"])
+        ]
+    );
 
     // And the command line in the log shows it.
     let (ctx, events) = recording();
-    MiniproEngine::new(routes.for_operation(MiniproBuild::T76, Some(file)))
+    MiniproEngine::new(routes.for_operation(Some("T56"), &files))
         .check_chip(PART, false, &ctx)
         .unwrap();
     let logged = events.lock().unwrap().iter().any(|event| {
         matches!(event, ProgressEvent::Command { line }
-            if line.contains("--algorithms") && line.contains("/home/me/xgecu/algorithm.xml"))
+            if line.contains("--algorithms") && line.contains("/home/me/xgecu/t56.xml"))
     });
     assert!(logged, "{:?}", events.lock().unwrap());
 }
@@ -1377,36 +1390,39 @@ fn a_minipro_that_is_not_ours_gets_no_spi_speed() {
     ));
 }
 
-fn the_bench_sends_a_t76_the_algorithm_file() {
+fn the_bench_sends_each_programmer_its_algorithm_file() {
     let bench = Bench::new(std::env::temp_dir().join("burnwright-engine-it-unused-backups"));
     let stable = Fake::new("bench-alg-stable").fixture("t48_erase.stderr");
     let t76 = Fake::new("bench-alg-t76").fixture("t48_erase.stderr");
+    let mut files = AlgorithmPaths::default();
+    files.set(AlgorithmUser::T56, Some("/home/me/xgecu/t56.xml".into()));
+    files.set(AlgorithmUser::T76, Some("/home/me/xgecu/t76.xml".into()));
     let backend = MiniproBackend::new(MiniproRoutes::split(
         stable.binary.clone(),
         t76.binary.clone(),
     ))
-    .with_algorithms(Some("/home/me/xgecu/algorithm.xml".into()));
+    .with_algorithms(files);
+    let erase = |model: &str| {
+        let session = backend.socket_session(&xgecu(model), PART).unwrap();
+        let receipt = bench.waive_with_confirmation(&backend, &session).unwrap();
+        bench.erase(&backend, &session, &receipt, &ctx()).unwrap();
+    };
+    let with_file = |file: &str| args(&["--algorithms", file, "-p", PART, "-E"]);
 
-    let session = backend.socket_session(&xgecu("T76"), PART).unwrap();
-    let receipt = bench.waive_with_confirmation(&backend, &session).unwrap();
-    bench.erase(&backend, &session, &receipt, &ctx()).unwrap();
-    assert_eq!(
-        t76.calls(),
-        vec![args(&[
-            "--algorithms",
-            "/home/me/xgecu/algorithm.xml",
-            "-p",
-            PART,
-            "-E"
-        ])]
-    );
+    erase("T76");
+    assert_eq!(t76.calls(), vec![with_file("/home/me/xgecu/t76.xml")]);
     assert!(stable.calls().is_empty());
 
-    // A T48 runs on the stable build and never sees the file.
-    let session = backend.socket_session(&xgecu("T48"), PART).unwrap();
-    let receipt = bench.waive_with_confirmation(&backend, &session).unwrap();
-    bench.erase(&backend, &session, &receipt, &ctx()).unwrap();
-    assert_eq!(stable.calls(), vec![args(&["-p", PART, "-E"])]);
+    // The T56 and the T48 share the stable build; only the T56 gets a file.
+    erase("T56");
+    erase("T48");
+    assert_eq!(
+        stable.calls(),
+        vec![
+            with_file("/home/me/xgecu/t56.xml"),
+            args(&["-p", PART, "-E"])
+        ]
+    );
     assert_eq!(t76.calls().len(), 1);
 }
 
