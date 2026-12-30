@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppearancePicker, TextSizePicker } from "./components/appearance";
 import { DeviceScreen } from "./components/device";
 import { EcScreen } from "./components/ec";
+import { ErrorBoundary } from "./components/error";
 import { createEditorMemory } from "./components/hexview";
 import type { AppearanceController } from "./lib/appearance";
 import type { TextSizeController } from "./lib/textSize";
@@ -118,36 +119,38 @@ function App({
   );
 
   return (
-    <div className="app">
-      <header className="app-bar">
-        <nav className="app-modes" aria-label="Bench">
-          {MODES.map(({ id, label }) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={mode === id}
-              onClick={() => setMode(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-        <StreamControl controller={stream} />
-      </header>
-      <div className="app-bench">
-        {mode === "programmer" ? (
-          <DeviceScreen
-            controller={controller}
-            footer={footer}
-            hidePaths={hidePaths}
-            editorMemory={editorMemory}
-            layout={layout}
-          />
-        ) : (
-          <EcScreen controller={ec} footer={footer} hidePaths={hidePaths} layout={layout} />
-        )}
+    <ErrorBoundary controller={controller} version={info?.version ?? null}>
+      <div className="app">
+        <header className="app-bar">
+          <nav className="app-modes" aria-label="Bench">
+            {MODES.map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={mode === id}
+                onClick={() => setMode(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+          <StreamControl controller={stream} />
+        </header>
+        <div className="app-bench">
+          {mode === "programmer" ? (
+            <DeviceScreen
+              controller={controller}
+              footer={footer}
+              hidePaths={hidePaths}
+              editorMemory={editorMemory}
+              layout={layout}
+            />
+          ) : (
+            <EcScreen controller={ec} footer={footer} hidePaths={hidePaths} layout={layout} />
+          )}
+        </div>
       </div>
-    </div>
+    </ErrorBoundary>
   );
 }
 

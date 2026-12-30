@@ -235,3 +235,27 @@ describe("the bench switch", () => {
     expect(document.body.textContent).not.toMatch(/\/usr|\/opt|\/bin\//);
   });
 });
+
+describe("an error while drawing", () => {
+  it("shows the error screen, and keeps the editor's edits when the window comes back", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const bytes = Uint8Array.from({ length: 32 }, (_, i) => i);
+    const { dialogs } = setup(undefined, { "/a.bin": bytes });
+    dialogs.open.mockResolvedValue("/a.bin");
+    fireEvent.click(screen.getByRole("button", { name: "Open\u2026" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Fill" }));
+    await screen.findByText("Edited, not saved");
+    // Something the window reads while it draws goes wrong, once.
+    const format = vi.spyOn(Number.prototype, "toLocaleString").mockImplementation(() => {
+      throw new RangeError("broken");
+    });
+    fireEvent.click(mode("Laptop EC"));
+    fireEvent.click(mode("Programmer"));
+    expect(await screen.findByText(/couldn\u2019t draw the window/)).toBeInTheDocument();
+    format.mockRestore();
+    fireEvent.click(screen.getByRole("button", { name: "Put the window back" }));
+    // Undo still has something to undo.
+    expect(await screen.findByRole("button", { name: "Undo" })).toBeEnabled();
+    vi.restoreAllMocks();
+  });
+});

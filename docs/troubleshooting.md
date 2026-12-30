@@ -57,6 +57,18 @@ It needs your own copy of XGecu's `algorithm.xml`. Choose it once and
 burnwright remembers it: [t56.md](t56.md#the-algorithm-file) or
 [t76.md](t76.md#the-algorithm-file). They each need their own.
 
+## "burnwright couldn't draw the window"
+
+That's a bug in burnwright, not something you did. The buffer isn't lost, and an
+operation that's running carries on — so if it says one is, wait for it.
+
+**Put the window back** is usually enough. If there's something unsaved you can
+save it from there first. Then press **Copy details** and
+[open an issue](https://github.com/IamMrCupp/burnwright/issues/new/choose) with
+what you'd just pressed. Folder names are left out of the details.
+
+Before 0.38.0 the window went blank instead, and restarting was the only way out.
+
 ## Still stuck?
 
 [Open an issue](https://github.com/IamMrCupp/burnwright/issues/new/choose) with
