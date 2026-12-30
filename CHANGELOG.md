@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/IamMrCupp/burnwright/compare/v0.35.0...v0.36.0) (2026-12-30)
+
+
+### Features
+
+* **device:** test logic chips, with a grid of the pins that got it wrong ([#247](https://github.com/IamMrCupp/burnwright/issues/247)) ([dc8acf5](https://github.com/IamMrCupp/burnwright/commit/dc8acf56fcfec7bef48dae0b47637a85440d31bc))
+
 ## [0.35.0](https://github.com/IamMrCupp/burnwright/compare/v0.34.0...v0.35.0) (2026-12-30)
 
 
