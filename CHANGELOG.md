@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.0](https://github.com/IamMrCupp/burnwright/compare/v0.37.1...v0.38.0) (2026-12-30)
+
+
+### Features
+
+* **ui:** show what happened when the window can't be drawn, and a way back ([#266](https://github.com/IamMrCupp/burnwright/issues/266)) ([69091dd](https://github.com/IamMrCupp/burnwright/commit/69091dd466a0235d847cf903f0d974490b8d5bdc))
+
 ## [0.37.1](https://github.com/IamMrCupp/burnwright/compare/v0.37.0...v0.37.1) (2026-12-30)
 
 
