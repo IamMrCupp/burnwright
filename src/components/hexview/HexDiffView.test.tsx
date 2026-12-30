@@ -133,6 +133,20 @@ describe("HexDiffView", () => {
     expect(screen.getByText("1 of 1 at 08000030")).toBeInTheDocument();
   });
 
+  it("survives losing the difference it was on", () => {
+    const a = ramp(64);
+    const { rerender } = render(<HexDiffView a={a} b={flip(a, 8, 40)} {...size} />);
+    fireEvent.click(next());
+    fireEvent.click(next());
+    // Fewer differences than the position, then none, as undoing edits does.
+    rerender(<HexDiffView a={a} b={flip(a, 8)} {...size} />);
+    expect(summary()).toBe("1 byte differs");
+    fireEvent.click(next());
+    rerender(<HexDiffView a={a} b={a.slice()} {...size} />);
+    expect(summary()).toBe("A and B match");
+    expect(next()).toBeDisabled();
+  });
+
   it("resets the position when the buffers change", () => {
     const a = ramp(64);
     const { rerender } = render(<HexDiffView a={a} b={flip(a, 8)} {...size} />);

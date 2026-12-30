@@ -35,20 +35,16 @@ export function HexDiffView({
 }: HexDiffViewProps) {
   const diff = useMemo(() => diffBuffers(a, b), [a, b]);
   const shown = useMemo(() => displayBuffer(a, b), [a, b]);
-  const [current, setCurrent] = useState(-1);
+  // Where the user has stepped to, and in which diff. New buffers mean a new
+  // diff, and a position in the old one says nothing about it: it may not
+  // even have that many differences left.
+  const [position, setPosition] = useState({ in: diff, at: -1 });
+  const current = position.in === diff ? position.at : -1;
   const viewRef = useRef<HexViewHandle>(null);
-
-  // New buffers mean a new diff; forget the old position. (Adjusting state
-  // during render is React's recommended alternative to an effect here.)
-  const [seenDiff, setSeenDiff] = useState(diff);
-  if (seenDiff !== diff) {
-    setSeenDiff(diff);
-    setCurrent(-1);
-  }
 
   const goTo = useCallback(
     (ordinal: number) => {
-      setCurrent(ordinal);
+      setPosition({ in: diff, at: ordinal });
       viewRef.current?.scrollToIndex(diff.starts[ordinal]);
     },
     [diff],
