@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { isTauri } from "@tauri-apps/api/core";
 import App, { type AppProps } from "./App";
+import { ErrorBoundary } from "./components/error";
 import { AppearanceController, appearanceStore } from "./lib/appearance";
 import { linkAppearanceMenu } from "./lib/appearanceMenu";
 import { DeviceController } from "./lib/device/controller";
@@ -91,12 +92,16 @@ async function setup(): Promise<Omit<AppProps, "appearance" | "layout">> {
 void setup().then((props) => {
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
-      <App
-        {...props}
-        appearance={appearance}
-        textSize={textSize}
-        layout={layoutStore(window.localStorage)}
-      />
+      {/* App has one of its own, which keeps the editor's undo history. This
+          one is for App itself. */}
+      <ErrorBoundary controller={props.controller}>
+        <App
+          {...props}
+          appearance={appearance}
+          textSize={textSize}
+          layout={layoutStore(window.localStorage)}
+        />
+      </ErrorBoundary>
     </React.StrictMode>,
   );
 });
