@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/IamMrCupp/burnwright/compare/v0.33.0...v0.34.0) (2026-12-30)
+
+
+### Features
+
+* **device:** read, write and verify a microcontroller's EEPROM, and back it up ([#244](https://github.com/IamMrCupp/burnwright/issues/244)) ([7c6ab80](https://github.com/IamMrCupp/burnwright/commit/7c6ab801ecc578e522287564d24fea1ec0858380))
+
 ## [0.33.0](https://github.com/IamMrCupp/burnwright/compare/v0.32.0...v0.33.0) (2026-12-30)
 
 
