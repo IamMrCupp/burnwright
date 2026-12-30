@@ -54,6 +54,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::algorithms::ALGORITHM_FILE;
 use crate::cli::MiniproEngine;
+use crate::fuses::FuseFamily;
 use crate::locate::MiniproBinary;
 use crate::{Engine, EngineError, EngineResult, OpContext};
 
@@ -436,6 +437,8 @@ pub struct ChipInfo {
     /// `-c data` works on. `None` for every other chip, whatever extra
     /// memories minipro lists. See [`eeprom_size`].
     pub eeprom: Option<u64>,
+    /// What kind of fuses the chip has, if it's a kind that has them.
+    pub fuses: Option<FuseFamily>,
     /// How the chip is connected.
     pub socket: Option<ChipSocket>,
     /// The picture Xgpro shows for the chip's in-circuit wiring, e.g.
@@ -471,6 +474,7 @@ impl ChipInfo {
             available_on: Vec::new(),
             memory: None,
             eeprom: None,
+            fuses: None,
             socket: None,
             icsp: None,
             protocol: None,
@@ -506,6 +510,7 @@ impl ChipInfo {
             }
         }
         info.eeprom = eeprom_size(info.protocol, info.memory.as_ref());
+        info.fuses = FuseFamily::of(info.protocol);
         Some(info)
     }
 }
@@ -1096,6 +1101,7 @@ mod tests {
                     data_sizes: vec![],
                 }),
                 eeprom: None,
+                fuses: None,
                 socket: Some(ChipSocket::Dip { pins: 8 }),
                 icsp: Some("ICP009.JPG".into()),
                 protocol: Some(0x03),
@@ -1288,6 +1294,7 @@ mod tests {
                 available_on: vec![],
                 memory: None,
                 eeprom: None,
+                fuses: None,
                 socket: Some(ChipSocket::Dip { pins: 14 }),
                 icsp: None,
                 protocol: None,
@@ -1491,6 +1498,7 @@ mod tests {
                 },
                 "socket": {"kind": "dip", "pins": 33},
                 "eeprom": null,
+                "fuses": null,
                 "icsp": null,
                 "protocol": 18,
                 "read_buffer_size": 32768,
@@ -1539,7 +1547,7 @@ mod tests {
     /// The protocol list against the databases themselves: every
     /// microcontroller with data memory, and no other kind of chip.
     #[test]
-    fn the_eeprom_protocols_match_both_databases() {
+    fn the_protocol_lists_match_both_databases() {
         let vendor = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor");
         let field = |ic: &str, name: &str| -> Option<String> {
             let rest = &ic[ic.find(&format!("\n          {name}=\""))?..];
@@ -1564,6 +1572,18 @@ mod tests {
                 let data = number(field(&ic, "data_memory_size")).unwrap_or(0) > 0;
                 let user = number(field(&ic, "data_memory2_size")).unwrap_or(0) > 0;
                 let name = field(&ic, "name");
+                let config = field(&ic, "config").filter(|c| c != "NULL");
+                let family = match config.as_deref().unwrap_or("").get(..3) {
+                    Some("avr" | "at9") if is_mcu => Some(FuseFamily::Avr),
+                    Some("pic") if is_mcu => Some(FuseFamily::Pic),
+                    Some("at8") if is_mcu => Some(FuseFamily::At89),
+                    _ => None,
+                };
+                match family {
+                    Some(_) => assert_eq!(FuseFamily::of(Some(protocol)), family, "{name:?}"),
+                    None if !is_mcu => assert_eq!(FuseFamily::of(Some(protocol)), None, "{name:?}"),
+                    None => assert_eq!(config, None, "{build}: {name:?} was missed"),
+                }
                 seen += 1;
                 if listed {
                     assert!(is_mcu, "{build}: {name:?} isn't a microcontroller");

@@ -32,7 +32,8 @@ What's been tried so far is in [tested-hardware.md](tested-hardware.md).
 - A chip. Plain memory parts make the cleanest test: a 25-series SPI flash, a
   24C I2C EEPROM, a 28C parallel EEPROM, a 39SF or 29F flash. A microcontroller
   with [EEPROM](using.md#a-microcontrollers-eeprom) is worth a report too:
-  nobody's tried one yet. Fuses aren't supported.
+  nobody's tried one yet. If you try its
+  [fuses](using.md#fuses-and-lock-bits), use one you can lose.
 - A second tool you trust, to compare against: Xgpro, or the `minipro` command
   line.
 - burnwright from the

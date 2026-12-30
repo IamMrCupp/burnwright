@@ -110,6 +110,8 @@ pub fn run() {
             commands::verify,
             commands::blank_check,
             commands::erase,
+            commands::read_fuses,
+            commands::write_fuses,
             commands::backup_folder,
             commands::cancel_operation,
             commands::list_chips,

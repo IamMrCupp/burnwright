@@ -38,6 +38,8 @@ import {
   type BackupChoice,
   type ChipEntry,
   type EngineApi,
+  type Fuse,
+  type FuseSection,
   type OperationOptions,
   type Programmer,
   type ProgressEvent,
@@ -53,6 +55,9 @@ import {
   checkOutcome,
   eraseOutcome,
   failureOutcome,
+  fuseFailureOutcome,
+  fusesReadOutcome,
+  fusesWrittenOutcome,
   plainMessage,
   readOutcome,
   verifyOutcome,
@@ -72,6 +77,7 @@ import {
   bufferOf,
   bufferSizeCheck,
   detectedAlgorithmUser,
+  fuseAvailability,
   initialState,
   lookupKey,
   mutatingOp,
@@ -110,6 +116,8 @@ export type DeviceEngine = Pick<
   | "verify"
   | "blankCheck"
   | "erase"
+  | "readFuses"
+  | "writeFuses"
   | "backupFolder"
   | "loadImage"
   | "saveImage"
@@ -1032,6 +1040,9 @@ export class DeviceController {
       case "verify_size":
         void this.start("verify", { ...confirm.overrides, ignoreSize: true });
         return;
+      case "fuses":
+        void this.writeFuses(confirm.section, confirm.values);
+        return;
       case "cancel":
         this.abortNow();
         return;
@@ -1259,6 +1270,11 @@ export class DeviceController {
         outcome = await this.readBack(op, chip, region, outcome, options);
       }
     }
+    await this.finish(outcome, lostProgrammer);
+  }
+
+  /** The operation is over: say how it went, and close or carry on. */
+  private async finish(outcome: Outcome, lostProgrammer: boolean): Promise<void> {
     this.abort = null;
     this.dispatch({
       type: "logged",
@@ -1276,6 +1292,92 @@ export class DeviceController {
     }
     this.refreshCloseQuestion();
     if (lostProgrammer) await this.reportNoProgrammer();
+  }
+
+  // --- fuses -------------------------------------------------------------
+
+  /** Read the selected chip's fuses, user ID and lock bits. */
+  readFuses = async (): Promise<void> => {
+    await this.runFuses("read", "fuses", async (chip, options) => {
+      const fuses = await this.engine.readFuses(chip, options);
+      this.dispatch({ type: "fuses_read", fuses });
+      return () => fusesReadOutcome(chip, fuses);
+    });
+  };
+
+  /**
+   * Ask to write one section of the fuses. `values` is all of it. Nothing
+   * is asked when nothing would change.
+   */
+  requestFuses = (section: FuseSection, values: Fuse[]): void => {
+    const from = this.state.fuses?.[section];
+    const family = selectedInfo(this.state)?.fuses;
+    const chip = this.state.chip.selected?.name;
+    if (!from || !family || !chip || !fuseAvailability(this.state).enabled) return;
+    if (values.every((fuse, i) => fuse.value === from[i]?.value)) return;
+    this.dispatch({
+      type: "confirm_opened",
+      confirm: { kind: "fuses", chip, family, section, from, values },
+    });
+  };
+
+  private async writeFuses(section: FuseSection, values: Fuse[]): Promise<void> {
+    await this.runFuses("write", section, async (chip, options) => {
+      const { now, checked } = await this.engine.writeFuses(chip, section, values, options);
+      this.dispatch({ type: "fuses_read", fuses: now });
+      return (saved) => fusesWrittenOutcome(chip, section, checked, saved);
+    });
+  }
+
+  /** Run a fuse read or write the way `start` runs the others. */
+  private async runFuses(
+    op: "read" | "write",
+    section: FuseSection,
+    work: (chip: string, options: OperationOptions) => Promise<(saved: BackupResult) => Outcome>,
+  ): Promise<void> {
+    const chip = this.state.chip.selected?.name;
+    if (!chip || !fuseAvailability(this.state).enabled) {
+      this.dispatch({ type: "confirm_closed" });
+      return;
+    }
+    const abort = new AbortController();
+    this.abort = abort;
+    this.dispatch({
+      type: "op_started",
+      op,
+      chip,
+      region: section,
+      heading: `${OP_LABELS[op]} ${regionName(chip, section)}`,
+      backup: op === "write",
+    });
+    let saved: BackupResult = null;
+    let outcome: Outcome;
+    let lostProgrammer = false;
+    try {
+      const done = await work(chip, {
+        signal: abort.signal,
+        onProgress: (event) => {
+          if (event.type === "backup" && event.step === "saved") {
+            pathMasker.remember(event.path);
+            saved = [...(saved ?? []), event];
+          }
+          this.onProgress(event);
+        },
+      });
+      outcome = done(saved);
+    } catch (err) {
+      const touched = op === "write" && this.state.running?.phase === "main";
+      const programmer = this.state.programmer.device?.programmer ?? null;
+      outcome = withBackup(
+        fuseFailureOutcome(op, chip, section, err, touched, programmer),
+        saved,
+      );
+      lostProgrammer = isNoProgrammer(err);
+      if (lostProgrammer || (isEngineError(err) && err.kind === "chip_id_mismatch")) {
+        this.dispatch({ type: "last_read_forgotten" });
+      }
+    }
+    await this.finish(outcome, lostProgrammer);
   }
 
   /**

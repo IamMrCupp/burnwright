@@ -18,6 +18,7 @@ import {
   bufferSizeCheck,
   logText,
   lookupFor,
+  NO_OVERRIDES,
   operationAvailability,
   programmerAmongSeveral,
   selectedInfo,
@@ -3035,5 +3036,145 @@ describe("a microcontroller's EEPROM", () => {
     fake.release();
     await idle();
     expect(state().buffer?.bytes).toEqual(PROGRAM);
+  });
+});
+
+describe("fuses and lock bits", () => {
+  const MCU = "ATMEGA328P@DIP28";
+  const byte = (name: string, value: number) => ({ name, value, digits: 2 });
+  const chips: FakeChip[] = [
+    ...CHIPS,
+    { info: fakeChip(MCU, 16, { protocol: 29, fuses: "avr" }), id: "0x1E950F" },
+    { info: fakeChip("PIC16F628A", 16, { protocol: 24, fuses: "pic" }) },
+  ];
+  const held = () => ({
+    fuses: [byte("lfuse", 0x62), byte("hfuse", 0xd9)],
+    user_id: [],
+    lock: [byte("lock", 0xff)],
+  });
+
+  async function rig(options: FakeEngineOptions = {}) {
+    const made = setup({
+      chips,
+      socket: { chip: MCU, memory: ramp(16), fuses: held() },
+      ...options,
+    });
+    await made.ready(MCU);
+    const wrote = () => made.fake.calls.filter((c) => c.command === "writeFuses");
+    return { ...made, wrote };
+  }
+  const NEW = [byte("lfuse", 0xe2), byte("hfuse", 0xd9)];
+
+  it("reads them, asks, and writes only the section that was changed", async () => {
+    const { controller, state, fake, idle, wrote } = await rig();
+    await controller.readFuses();
+    expect(state().fuses).toEqual(held());
+
+    controller.requestFuses("fuses", held().fuses);
+    expect(state().confirm).toBeNull();
+    controller.requestFuses("fuses", NEW);
+    const copy = confirmCopy(state().confirm!, {
+      size: { status: "none" },
+      bufferLength: null,
+      availability: null,
+    });
+    expect(copy.paragraphs[0]).toBe(
+      "This changes lfuse from 0x62 to 0xE2. Nothing else on the chip is written.",
+    );
+    expect(copy.alternative).toBeUndefined();
+    expect(wrote()).toEqual([]);
+    controller.confirm();
+    await idle();
+    expect(state().outcome).toMatchObject({ tone: "ok", title: `Wrote ${MCU}'s fuses` });
+    expect(state().outcome?.details.join(" ")).toMatch(/-fuses\.txt \(the fuses\)\.$/);
+    expect(fake.socket?.fuses).toEqual({ ...held(), fuses: NEW });
+    expect(state().fuses?.fuses).toEqual(NEW);
+  });
+
+  it("says what lock bits do before it writes them", async () => {
+    const { controller, state, fake, idle } = await rig();
+    await controller.readFuses();
+    controller.requestFuses("lock", [byte("lock", 0xfc)]);
+    const copy = confirmCopy(state().confirm!, {
+      size: { status: "none" },
+      bufferLength: null,
+      availability: null,
+    });
+    expect(copy.title).toBe(`Write ${MCU}'s lock bits?`);
+    expect(copy.paragraphs.join(" ")).toContain("it can't be read back or changed");
+    controller.dismissConfirm();
+    expect(fake.socket?.fuses).toEqual(held());
+    controller.requestFuses("lock", [byte("lock", 0xfc)]);
+    controller.confirm();
+    await idle();
+    expect(fake.socket?.fuses?.lock[0].value).toBe(0xfc);
+    expect(fake.socket?.fuses?.fuses).toEqual(held().fuses);
+  });
+
+  it("never offers to write them past a chip ID mismatch", async () => {
+    const { controller, state, fake, idle } = await rig();
+    await controller.readFuses();
+    fake.failNext({
+      kind: "chip_id_mismatch",
+      message: "chip ID mismatch: expected 0x1E950F, found 0x1E9406",
+      device_state: null,
+    });
+    controller.requestFuses("fuses", NEW);
+    controller.confirm();
+    await idle();
+    expect(state().outcome).toMatchObject({ title: "Chip ID mismatch", retry: null });
+    expect(state().outcome?.details.join(" ")).not.toContain("can carry on");
+    expect(fake.socket?.fuses).toEqual(held());
+  });
+
+  it("says when they didn't take", async () => {
+    const { controller, state, idle } = await rig({
+      socket: { chip: MCU, memory: ramp(16), fuses: held(), writeProtected: true },
+    });
+    await controller.readFuses();
+    controller.requestFuses("fuses", NEW);
+    controller.confirm();
+    await idle();
+    expect(state().outcome).toMatchObject({ tone: "error", title: "Fuses didn't take" });
+    expect(state().outcome?.details.join(" ")).toContain("backup folder");
+    // They could be anything now.
+    expect(state().fuses).toBeNull();
+  });
+
+  it("forgets them when the chip could be another one", async () => {
+    const { controller, state, ready } = await rig();
+    await controller.readFuses();
+    await ready("EEPROM16");
+    expect(state().fuses).toBeNull();
+    await ready(MCU);
+    await controller.readFuses();
+    await controller.detect();
+    expect(state().fuses).toBeNull();
+  });
+
+  it("leaves them alone on a T76", async () => {
+    const { controller, state, fake } = await rig({
+      programmer: {
+        programmer: "T76",
+        firmware: "00.1.17",
+        chip: null,
+        firmware_status: null,
+        firmware_expected: null,
+        support_warning: null,
+      },
+    });
+    await controller.readFuses();
+    expect(fake.calls.some((c) => c.command === "readFuses")).toBe(false);
+    expect(state().fuses).toBeNull();
+  });
+
+  it("warns that writing or erasing a PIC resets its configuration words", async () => {
+    for (const fuses of ["pic", "avr"] as const) {
+      const text = confirmCopy(
+        { kind: "erase", chip: "X", overrides: NO_OVERRIDES, backup: "read" },
+        { size: { status: "none" }, bufferLength: null, availability: null, fuses },
+      ).paragraphs.join(" ");
+      expect(text.includes("resets a PIC's configuration words"), fuses).toBe(fuses === "pic");
+    }
   });
 });

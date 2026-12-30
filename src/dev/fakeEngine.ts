@@ -20,6 +20,8 @@ import type {
   DeviceInfo,
   Diagnosis,
   EngineError,
+  FuseSection,
+  FuseSet,
   InspectEntropy,
   InspectFinding,
   InspectReport,
@@ -49,6 +51,8 @@ export interface FakeSocket {
   memory: Uint8Array;
   /** The EEPROM, for a chip that has one. Default: blank. */
   eeprom?: Uint8Array;
+  /** Its fuses. Without them, reading fails as for a chip minipro has none for. */
+  fuses?: FuseSet;
   /** Writes and erases don't take: the read-back then fails. */
   writeProtected?: boolean;
   /** Socket pins that don't make contact, for the pin test. */
@@ -89,6 +93,8 @@ export interface FakeCall {
   command: string;
   /** The memory a read, write or verify was for. */
   kind?: MemoryKind;
+  /** The section `writeFuses` was for. */
+  section?: FuseSection;
   part?: string;
   options?: Pick<OperationOptions, "ignoreChipId" | "ignoreSize" | "spiSpeed">;
   pinCheck?: boolean;
@@ -168,6 +174,7 @@ export function fakeChip(
     available_on: ["tl866ii", "t48", "t56"],
     memory: { size: bytes, unit: "bytes", bytes, data_sizes: [] },
     eeprom: null,
+    fuses: null,
     socket: { kind: "dip", pins: 8 },
     icsp: null,
     protocol: 3,
@@ -216,6 +223,7 @@ export const FAKE_CHIPS: FakeChip[] = [
     info: fakeChip("ATMEGA328P@DIP28", 32_768, {
       memory: { size: 32_768, unit: "bytes", bytes: 32_768, data_sizes: [1024] },
       eeprom: 1024,
+      fuses: "avr",
       socket: { kind: "dip", pins: 28 },
       icsp: "ICP007.JPG",
       protocol: 29,
@@ -260,6 +268,7 @@ export const FAKE_CHIPS: FakeChip[] = [
       available_on: [],
       memory: null,
       eeprom: null,
+      fuses: null,
       socket: { kind: "dip", pins: 14 },
       icsp: null,
       protocol: null,
@@ -948,6 +957,41 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
           memory?.fill(0xff, 0, Math.round(memory.length * fraction));
         }
       });
+    },
+
+    async readFuses(part, opts = {}) {
+      fake.calls.push({ command: "readFuses", part });
+      const { socket } = open(part, "-c config -r -", opts);
+      await step("read", false, opts.signal);
+      if (!socket.fuses) {
+        throw engineError("unsupported", "minipro doesn't know this chip's fuses");
+      }
+      return structuredClone(socket.fuses);
+    },
+
+    async writeFuses(part, section, values, opts = {}) {
+      fake.calls.push({ command: "writeFuses", part, section });
+      const { socket } = open(part, "-c config -r -", opts);
+      if (!socket.fuses) {
+        throw engineError("unsupported", "minipro doesn't know this chip's fuses");
+      }
+      opts.onProgress?.({ type: "backup", step: "started" });
+      backups += 1;
+      const path = `${FAKE_BACKUPS}/chip-${part}-20261229T08000${backups}Z-fuses.txt`;
+      const { fuses, user_id, lock } = socket.fuses;
+      const text = [...fuses, ...user_id, ...lock]
+        .map((f) => `${f.name} = 0x${f.value.toString(16).padStart(f.digits, "0")}\n`)
+        .join("");
+      fake.saved[path] = new TextEncoder().encode(text);
+      opts.onProgress?.({ type: "backup", step: "saved", path, region: "config" });
+      const flag = section === "lock" ? "--lock" : "--fuses";
+      open(part, `-c config ${flag} -w -`, opts);
+      await step("write", true, opts.signal);
+      if (socket.writeProtected) {
+        throw engineError("verify_failed", "Fuse bits verification error!");
+      }
+      socket.fuses[section] = structuredClone(values);
+      return { now: structuredClone(socket.fuses), checked: true };
     },
 
     // Not in `calls`: it's part of every open.

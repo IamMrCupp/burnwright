@@ -36,6 +36,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::chips::{self, ChipEntry, ChipInfo, ChipList, Programmer};
+use crate::fuses::{self, Fuse, FuseSection};
 use crate::image::TextEncoding;
 use crate::locate::MiniproBinary;
 use crate::process::{DeviceState, ProcessError, ProcessOutput};
@@ -239,6 +240,56 @@ impl MiniproEngine {
     }
 }
 
+/// What a chip with no fuses in minipro's database gets.
+const NO_FUSES: &str = "minipro doesn't know this chip's fuses";
+
+/// [`MiniproEngine`]'s fuse operations. See [`crate::fuses`].
+impl MiniproEngine {
+    fn check_knows_fuses(&self) -> EngineResult<()> {
+        if self.binary.knows_fuses() {
+            return Ok(());
+        }
+        Err(EngineError::Unsupported(
+            "this minipro can't be trusted with fuses: later versions get AVR fuses wrong. \
+             burnwright only uses its own minipro 0.7.4 for them"
+                .into(),
+        ))
+    }
+
+    /// Read `part`'s fuses, user ID and lock bits, as the text minipro
+    /// prints.
+    pub fn read_fuse_text(&self, part: &str, ctx: &OpContext) -> EngineResult<Vec<u8>> {
+        self.check_knows_fuses()?;
+        self.read(part, MemoryKind::Config, ctx)
+    }
+
+    /// Write one section of `part`'s fuses, then check that they took.
+    /// `Ok(false)`: written, but this chip's lock bits can't be read back.
+    /// `fuses` has to be the whole section: see
+    /// [`check_change`](crate::fuses::check_change).
+    pub(crate) fn write_fuses(
+        &self,
+        part: &str,
+        section: FuseSection,
+        fuses: &[Fuse],
+        ctx: &OpContext,
+    ) -> EngineResult<bool> {
+        self.check_knows_fuses()?;
+        let text = fuses::to_text(fuses);
+        let run = |operation, flag| {
+            let rest = ["-c", "config", section.as_minipro_arg(), flag, "-"];
+            let args = self.chip_args(part, &rest, false, ctx)?;
+            self.run(operation, args, Some(text.as_bytes()), ctx)
+        };
+        run(Operation::Write, "-w")?;
+        match run(Operation::Verify, "-m") {
+            Ok(_) => Ok(true),
+            Err(EngineError::Minipro(why)) if why.contains("Can't read the lock byte") => Ok(false),
+            Err(err) => Err(err),
+        }
+    }
+}
+
 /// `-p <part>` followed by `rest`.
 fn part_args(part: &str, rest: &[&str]) -> EngineResult<Vec<OsString>> {
     check_part(part)?;
@@ -378,6 +429,13 @@ impl Engine for MiniproEngine {
         data: &[u8],
         ctx: &OpContext,
     ) -> EngineResult<()> {
+        if kind == MemoryKind::Config {
+            // This way would write the lock bits along with the fuses, and
+            // call it done whether or not they took.
+            return Err(EngineError::InvalidInput(
+                "fuses are written with write_fuses".into(),
+            ));
+        }
         // minipro erases the whole chip before any write, so without `-e` a
         // write to the EEPROM would take the program with it.
         let mut rest = vec!["-c", kind.as_minipro_arg()];
@@ -607,6 +665,9 @@ fn classify_failure(message: String, stderr: &str, algorithms: Option<&Path>) ->
     }
     if let Some(mismatch) = lines.iter().find_map(|l| parse_incorrect_size(l)) {
         return mismatch;
+    }
+    if lines.iter().any(|l| l == "No config section found.") {
+        return EngineError::Unsupported(NO_FUSES.into());
     }
     let lower = message.to_ascii_lowercase();
     if lower.starts_with("verification failed") || lower.contains("verification error") {

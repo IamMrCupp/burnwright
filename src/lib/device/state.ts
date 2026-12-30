@@ -13,6 +13,10 @@ import {
   type ChipSearch,
   type DeviceInfo,
   type Diagnosis,
+  type Fuse,
+  type FuseFamily,
+  type FuseSection,
+  type FuseSet,
   type EngineErrorKind,
   type InspectReport,
   type Programmer,
@@ -20,7 +24,7 @@ import {
   type SpiPins,
   type SpiSpeed,
 } from "../engine";
-import { checkSize, chipListOf, T76_PLACEMENT, type Region, type SizeCheck } from "./chip";
+import { checkSize, chipListOf, T76_PLACEMENT, type Region, type SizeCheck, type Target } from "./chip";
 
 /** What the screen can do to a chip. `check` is the ID and pin-contact test. */
 export type OpKind = "read" | "verify" | "blank_check" | "erase" | "write" | "check";
@@ -188,8 +192,8 @@ export interface RunningOp {
   phase: "backup" | "main" | "readback";
   /** minipro's name for the current stage, e.g. "Writing Code". */
   stage: string | null;
-  /** The memory a read, verify or write is on. */
-  region: Region;
+  /** What a read, verify or write is on. */
+  region: Target;
   /** 0 to 100, or `null` when minipro hasn't said. */
   percent: number | null;
   /** A cancel has been sent and the operation hasn't stopped yet. */
@@ -218,7 +222,16 @@ export type Confirm =
   /** Verify, with a buffer that isn't the chip's size. */
   | { kind: "verify_size"; chip: string; region: Region; overrides: Overrides }
   /** Stop a running write or erase. */
-  | { kind: "cancel"; op: "write" | "erase"; chip: string; region: Region }
+  | { kind: "cancel"; op: "write" | "erase"; chip: string; region: Target }
+  /** Write one section of the fuses. `values` is all of it, `from` what the chip holds. */
+  | {
+      kind: "fuses";
+      chip: string;
+      family: FuseFamily;
+      section: FuseSection;
+      from: Fuse[];
+      values: Fuse[];
+    }
   /** Replace a buffer that holds something no file has. */
   | { kind: "replace_buffer"; by: "read" | "file" | "backup"; unsaved: Unsaved; overrides: Overrides }
   /**
@@ -237,7 +250,7 @@ export type Confirm =
 export interface Mutating {
   op: "write" | "erase";
   chip: string;
-  region: Region;
+  region: Target;
 }
 
 /**
@@ -319,6 +332,8 @@ export interface DeviceState {
   buffer: BufferState | null;
   /** The buffer of the memory that isn't being shown. */
   parked: BufferState | null;
+  /** The selected chip's fuses as last read. Gone once they could differ. */
+  fuses: FuseSet | null;
   /** Why the last open or save failed. */
   fileError: string | null;
   /**
@@ -382,6 +397,7 @@ export function initialState(
     region: "code",
     buffer: null,
     parked: null,
+    fuses: null,
     fileError: null,
     fileBusy: null,
     running: null,
@@ -434,12 +450,13 @@ export type Action =
       type: "op_started";
       op: OpKind;
       chip: string;
-      region: Region;
+      region: Target;
       heading: string;
       backup?: boolean;
     }
   /** The chip in the socket may not be the one that was read. */
   | { type: "last_read_forgotten" }
+  | { type: "fuses_read"; fuses: FuseSet }
   | { type: "op_readback" }
   | { type: "op_cancelling" }
   | { type: "op_finished"; outcome: Outcome }
@@ -495,6 +512,7 @@ function reduce(state: DeviceState, action: Action): DeviceState {
       return {
         ...state,
         lastRead: null,
+        fuses: null,
         programmer: {
           ...state.programmer,
           status: "detecting",
@@ -624,7 +642,8 @@ function reduce(state: DeviceState, action: Action): DeviceState {
           recent: withRecent(state.chip.recent, chip, programmer),
         },
         lastRead: state.lastRead?.chip === chip.name ? state.lastRead : null,
-        // Both were about the chip that was selected before.
+        // All were about the chip that was selected before.
+        fuses: null,
         outcome: null,
         diff: null,
       };
@@ -635,6 +654,7 @@ function reduce(state: DeviceState, action: Action): DeviceState {
       return {
         ...state,
         lastRead: null,
+        fuses: null,
         chip: { ...state.chip, auto: { status: "running", pins: action.pins } },
       };
     case "auto_done":
@@ -668,6 +688,7 @@ function reduce(state: DeviceState, action: Action): DeviceState {
         ...state,
         chip: { ...state.chip, selected: null },
         lastRead: null,
+        fuses: null,
         outcome: null,
         diff: null,
       };
@@ -750,6 +771,7 @@ function reduce(state: DeviceState, action: Action): DeviceState {
             cancelling: false,
           },
           lastRead: action.op === "write" || action.op === "erase" ? null : state.lastRead,
+          fuses: action.op === "write" || action.op === "erase" ? null : state.fuses,
           outcome: null,
           confirm: null,
           diff: null,
@@ -759,6 +781,8 @@ function reduce(state: DeviceState, action: Action): DeviceState {
       );
     case "last_read_forgotten":
       return state.lastRead === null ? state : { ...state, lastRead: null };
+    case "fuses_read":
+      return { ...state, fuses: action.fuses };
     case "op_readback":
       if (!state.running) return state;
       return {
@@ -887,7 +911,7 @@ function applyProgress(state: DeviceState, event: ProgressEvent): DeviceState {
         next,
         "note",
         event.step === "saved"
-          ? `${event.region === "data" ? "EEPROM backup" : "Backup"} saved to ${event.path}`
+          ? `${{ code: "Backup", data: "EEPROM backup", config: "Fuse backup" }[event.region]} saved to ${event.path}`
           : "The chip read back blank, so there's nothing to back up.",
       );
     }
@@ -1083,6 +1107,17 @@ export function operationAvailability(state: DeviceState, op: OpKind): Availabil
     if (state.buffer.bytes.length === 0) return no("The buffer has no bytes in it.");
   }
   return READY;
+}
+
+/**
+ * Whether the selected chip's fuses can be read and written now. Not on a
+ * T76: its minipro gets AVR fuses wrong (upstream #382 and #388).
+ */
+export function fuseAvailability(state: DeviceState): Availability {
+  if (activeProgrammer(state) === "t76") {
+    return no("Not on a T76: the minipro that drives it gets fuses wrong. Use another programmer for them.");
+  }
+  return operationAvailability(state, "read");
 }
 
 /** The log as plain text, for the clipboard. */

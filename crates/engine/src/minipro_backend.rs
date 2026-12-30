@@ -25,7 +25,9 @@ use crate::backend::{
     Availability, Backend, BackendId, CancelPolicy, Capabilities, ChipFamily, Identified, OpSet,
     Probe, ProbeInfo, Session, TargetSpec,
 };
+use crate::bench::BackupReceipt;
 use crate::cli::ChipId;
+use crate::fuses::{Fuse, FuseSection};
 use crate::route::{self, MiniproRoutes};
 use crate::{Engine, EngineError, EngineResult, MemoryKind, MiniproEngine, OpContext};
 
@@ -92,6 +94,33 @@ impl MiniproBackend {
             detail: None,
         };
         Ok(Session::new(BackendId::Minipro, probe.clone(), chip))
+    }
+
+    /// Whether the session's programmer has a minipro that can be trusted
+    /// with fuses.
+    pub fn knows_fuses(&self, session: &Session) -> EngineResult<bool> {
+        Ok(self.session_engine(session)?.binary().knows_fuses())
+    }
+
+    /// Write one section of the fuses of the session's chip and check that
+    /// they took. Like any write it needs a receipt, one that covers
+    /// [`MemoryKind::Config`]. `Ok(false)`: written, but this chip's lock
+    /// bits can't be read back.
+    pub fn write_fuses(
+        &self,
+        session: &Session,
+        section: FuseSection,
+        fuses: &[Fuse],
+        receipt: &BackupReceipt,
+        ctx: &OpContext,
+    ) -> EngineResult<bool> {
+        if !receipt.covers(session, MemoryKind::Config) {
+            return Err(EngineError::BackupRequired(
+                "the fuses need a backup before they're written".into(),
+            ));
+        }
+        self.session_engine(session)?
+            .write_fuses(&session.target().part, section, fuses, ctx)
     }
 
     fn session_engine(&self, session: &Session) -> EngineResult<MiniproEngine> {
@@ -195,8 +224,12 @@ impl Backend for MiniproBackend {
         region: MemoryKind,
         ctx: &OpContext,
     ) -> EngineResult<Vec<u8>> {
-        self.session_engine(session)?
-            .read(&session.target().part, region, ctx)
+        let engine = self.session_engine(session)?;
+        let part = &session.target().part;
+        match region {
+            MemoryKind::Config => engine.read_fuse_text(part, ctx),
+            _ => engine.read(part, region, ctx),
+        }
     }
 
     fn write(

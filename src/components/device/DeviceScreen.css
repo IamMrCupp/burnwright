@@ -560,6 +560,37 @@
   gap: 0.4rem;
 }
 
+.fuses {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--bw-border);
+}
+
+.fuse-section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  margin-top: 0.5rem;
+}
+
+.fuses .fuse-section .fuse-row {
+  display: grid;
+  grid-template-columns: 3.5rem auto 1fr;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.fuse-row input,
+.fuse-bits {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+    monospace;
+}
+
+.fuse-row input[aria-invalid="true"] {
+  border-color: var(--bw-warning);
+}
+
 .buffer-regions {
   display: flex;
   flex-wrap: wrap;

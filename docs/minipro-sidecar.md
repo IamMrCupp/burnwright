@@ -124,6 +124,21 @@ minipro calls it data memory (`-c data`). Two things about it aren't obvious:
   (`EEPROM_PROTOCOLS` in `crates/engine/src/chips.rs`). A test checks it against
   both `infoic.xml` files.
 
+## Fuses
+
+`-c config` reads and writes fuses, user ID and lock bits as text, a
+`name = 0x62` a line. How burnwright uses it is shaped by what minipro does
+(`crates/engine/src/fuses.rs`):
+
+- **A write that doesn't take still exits 0.** `write_fuses()` prints "Fuses
+  verify error!" and goes on to "OK". So every write is followed by a verify run
+  (`-m`), which does fail.
+- **A write is of everything** unless `--fuses` or `--lock` narrows it, so it's
+  never run without one.
+- **Only the bundled 0.7.4 is used.** Upstream #382 and #388 break AVR fuses in
+  later versions, reading included. That rules out the T76, and any minipro you
+  set yourself.
+
 ## The algorithm file
 
 The T56 and T76 are FPGA-based and hold no bitstreams. At the start of every

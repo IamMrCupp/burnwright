@@ -276,6 +276,44 @@ describe("programmer bar", () => {
     expect(within(buffer).getByText("Same size as ATMEGA328P@DIP28.")).toBeInTheDocument();
   });
 
+  it("edits a microcontroller's fuses in hex, with the lock bits apart", async () => {
+    const MCU = "ATMEGA328P@DIP28";
+    const { fake } = setup({
+      chips: [...CHIPS, { info: fakeChip(MCU, 16, { fuses: "avr" }) }],
+      socket: {
+        chip: MCU,
+        memory: new Uint8Array(16),
+        fuses: {
+          fuses: [{ name: "lfuse", value: 0x62, digits: 2 }],
+          user_id: [],
+          lock: [{ name: "lock", value: 0xff, digits: 2 }],
+        },
+      },
+    });
+    click("Detect");
+    await screen.findByText(/firmware 01/);
+    await pick("EEPROM16");
+    expect(screen.queryByRole("region", { name: "Fuses" })).toBeNull();
+    await pick(MCU);
+    const panel = await screen.findByRole("region", { name: "Fuses" });
+    click("Read fuses");
+    const lfuse = await within(panel).findByLabelText(/^lfuse/);
+    expect(lfuse).toHaveValue("0x62");
+    expect(within(panel).getByText("0110 0010")).toBeInTheDocument();
+    expect(button("Write fuses…")).toBeDisabled();
+    for (const bad of ["", "zz", "0x162"]) {
+      fireEvent.change(lfuse, { target: { value: bad } });
+      expect(button("Write fuses…")).toBeDisabled();
+    }
+    fireEvent.change(lfuse, { target: { value: "e2" } });
+    expect(button("Write lock bits…")).toBeDisabled();
+    click("Write fuses…");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("lfuse from 0x62 to 0xE2");
+    click("Write the fuses");
+    await waitFor(() => expect(fake.socket?.fuses?.fuses[0].value).toBe(0xe2));
+    expect(await within(panel).findByText("1110 0010")).toBeInTheDocument();
+  });
+
   it("has no algorithm file control for a programmer that carries its own", async () => {
     setup();
     click("Detect");
