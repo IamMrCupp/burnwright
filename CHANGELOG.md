@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/IamMrCupp/burnwright/compare/v0.32.0...v0.33.0) (2026-12-30)
+
+
+### Features
+
+* **device:** choose an algorithm file for a T56, apart from the T76's ([#246](https://github.com/IamMrCupp/burnwright/issues/246)) ([8cee52c](https://github.com/IamMrCupp/burnwright/commit/8cee52c3a0bcfda2fa5aa13311929de07154d2c4))
+
 ## [0.32.0](https://github.com/IamMrCupp/burnwright/compare/v0.31.0...v0.32.0) (2026-12-30)
 
 
