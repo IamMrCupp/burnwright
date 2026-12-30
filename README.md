@@ -96,8 +96,9 @@ in under 4 seconds; the T48 takes about 21, or 7 at its fastest setting.
 **So: reads are safe to try on anything.** Before a write or erase, burnwright
 reads the chip and saves what was on it — copy the ones you care about
 somewhere else.
-Main memory only for now — no EEPROM data memory, no fuses. The Laptop EC bench
-hasn't met a real board yet.
+No fuses or lock bits yet. Reading and writing a microcontroller's EEPROM is in,
+but nobody's tried it on a real one, and the Laptop EC bench hasn't met a real
+board.
 
 Got a programmer or chip that isn't in
 [the table](docs/tested-hardware.md)? The read test takes five minutes and

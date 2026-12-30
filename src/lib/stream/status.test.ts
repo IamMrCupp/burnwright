@@ -41,7 +41,8 @@ function busyState(): DeviceState {
     running: {
       op: "write",
       chip: "W25Q32BV@SOIC8",
-      phase: "main",
+      region: "code",
+    phase: "main",
       stage: "Writing Code",
       percent: 40,
       cancelling: false,

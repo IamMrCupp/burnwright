@@ -13,7 +13,7 @@ import {
 } from "./state";
 
 function running(state: DeviceState): DeviceState {
-  return reducer(state, { type: "op_started", op: "write", chip: "X", heading: "Write X" });
+  return reducer(state, { type: "op_started", op: "write", chip: "X", region: "code", heading: "Write X" });
 }
 
 describe("the scan of the buffer", () => {
@@ -146,7 +146,7 @@ describe("reducer", () => {
       type: "confirm_opened",
       confirm: {
         kind: "write",
-        chip: "X",
+        chip: "X", region: "code",
         overrides: { ignoreChipId: false, ignoreSize: false },
         backup: "read",
       },

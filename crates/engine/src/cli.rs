@@ -378,7 +378,14 @@ impl Engine for MiniproEngine {
         data: &[u8],
         ctx: &OpContext,
     ) -> EngineResult<()> {
-        let args = self.chip_args(part, &["-c", kind.as_minipro_arg(), "-w", "-"], true, ctx)?;
+        // minipro erases the whole chip before any write, so without `-e` a
+        // write to the EEPROM would take the program with it.
+        let mut rest = vec!["-c", kind.as_minipro_arg()];
+        if kind == MemoryKind::Data {
+            rest.push("-e");
+        }
+        rest.extend(["-w", "-"]);
+        let args = self.chip_args(part, &rest, true, ctx)?;
         check_data(data, "write")?;
         self.run(Operation::Write, args, Some(data), ctx)?;
         Ok(())

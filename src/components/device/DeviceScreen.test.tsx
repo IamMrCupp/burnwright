@@ -242,6 +242,40 @@ describe("programmer bar", () => {
     expect(within(bar).getByRole("button", { name: "Choose file…" })).toBeEnabled();
   });
 
+  it("switches between a microcontroller's program and EEPROM, and keeps both buffers' edits", async () => {
+    const MCU = "ATMEGA328P@DIP28";
+    setup({
+      chips: [
+        ...CHIPS,
+        {
+          info: fakeChip(MCU, 16, {
+            memory: { size: 16, unit: "bytes", bytes: 16, data_sizes: [4] },
+            eeprom: 4,
+          }),
+        },
+      ],
+      socket: { chip: MCU, memory: new Uint8Array(16).fill(1), eeprom: new Uint8Array(4).fill(2) },
+    });
+    click("Detect");
+    await screen.findByText(/firmware 01/);
+    const buffer = screen.getByRole("region", { name: "Buffer" });
+    expect(within(buffer).queryByRole("group", { name: "Memory" })).toBeNull();
+    await pick(MCU);
+    const memory = await within(buffer).findByRole("group", { name: "Memory" });
+    expect(within(memory).getByRole("button", { name: "Program" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    click("Read");
+    await screen.findByText(/^Same size as ATMEGA328P@DIP28\./);
+    click("EEPROM");
+    expect(within(buffer).getByText(/The buffer is empty/)).toBeInTheDocument();
+    click("Read");
+    expect(await within(buffer).findByText("Same size as ATMEGA328P@DIP28's EEPROM.")).toBeInTheDocument();
+    click("Program");
+    expect(within(buffer).getByText("Same size as ATMEGA328P@DIP28.")).toBeInTheDocument();
+  });
+
   it("has no algorithm file control for a programmer that carries its own", async () => {
     setup();
     click("Detect");

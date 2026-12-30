@@ -1278,6 +1278,7 @@ describe("operations", () => {
     expect(state().confirm).toEqual({
       kind: "write",
       chip: "EEPROM16",
+      region: "code",
       overrides: { ignoreChipId: false, ignoreSize: false },
       backup: "last_read",
     });
@@ -1291,6 +1292,7 @@ describe("operations", () => {
     expect(last(fake.calls)).toEqual({
       command: "write",
       part: "EEPROM16",
+      kind: "code",
       options: { ignoreChipId: false, ignoreSize: false },
       backup: "last_read",
     });
@@ -1673,6 +1675,7 @@ describe("chip ID and pin contact", () => {
     expect(state().confirm).toEqual({
       kind: "write",
       chip: "FLASH32@SOIC8",
+      region: "code",
       overrides: { ignoreChipId: true, ignoreSize: false },
       backup: "read",
     });
@@ -1782,7 +1785,7 @@ describe("cancelling", () => {
     expect(state().running?.op).toBe("write");
 
     controller.requestCancel();
-    expect(state().confirm).toEqual({ kind: "cancel", op: "write", chip: "EEPROM16" });
+    expect(state().confirm).toEqual({ kind: "cancel", op: "write", chip: "EEPROM16", region: "code" });
     expect(state().running?.cancelling).toBe(false);
     // "Keep writing": the write goes on.
     controller.dismissConfirm();
@@ -1812,7 +1815,7 @@ describe("cancelling", () => {
     controller.run("erase");
     controller.confirmWithoutBackup();
     controller.requestCancel();
-    expect(state().confirm).toEqual({ kind: "cancel", op: "erase", chip: "EEPROM16" });
+    expect(state().confirm).toEqual({ kind: "cancel", op: "erase", chip: "EEPROM16", region: "code" });
     controller.confirm();
     fake.release();
     await idle();
@@ -2331,7 +2334,7 @@ describe("closing the window", () => {
     expect(controller.requestClose()).toBe(false);
     expect(state().confirm).toEqual({
       kind: "close",
-      stop: { op: "write", chip: "EEPROM16" },
+      stop: { op: "write", chip: "EEPROM16", region: "code" },
       unsaved: null,
     });
     expect(confirmCopy(state().confirm!, context)).toEqual({
@@ -2877,5 +2880,160 @@ describe("the backup before a write or erase", () => {
     expect(state().confirm).toMatchObject({ kind: "replace_buffer", by: "backup" });
     controller.confirm();
     await soon(() => expect(dialogs.open).toHaveBeenCalledWith(FAKE_BACKUPS));
+  });
+});
+
+describe("a microcontroller's EEPROM", () => {
+  const MCU = "ATMEGA328P@DIP28";
+  const PROGRAM = ramp(16, 1);
+  const KEYS = ramp(4, 0x40);
+  const chips: FakeChip[] = [
+    ...CHIPS,
+    {
+      info: fakeChip(MCU, 16, {
+        protocol: 29,
+        memory: { size: 16, unit: "bytes", bytes: 16, data_sizes: [4] },
+        eeprom: 4,
+      }),
+    },
+    // Registers a write can't be undone in. Not EEPROM.
+    {
+      info: fakeChip("FLASH(OTP)", 16, {
+        memory: { size: 16, unit: "bytes", bytes: 16, data_sizes: [8] },
+      }),
+    },
+  ];
+
+  async function rig(options: FakeEngineOptions = {}, settings?: SettingsStore) {
+    const made = setup(
+      {
+        chips,
+        socket: { chip: MCU, memory: PROGRAM.slice(), eeprom: KEYS.slice() },
+        files: { "/keys.bin": ramp(4, 0x70), "/prog.bin": ramp(16, 9) },
+        ...options,
+      },
+      settings,
+    );
+    await made.ready(MCU);
+    const open = async (path: string) => {
+      made.dialogs.open.mockResolvedValue(path);
+      await made.controller.openFile();
+    };
+    const go = async (op: "read" | "verify" | "write" | "erase") => {
+      made.controller.run(op);
+      if (made.state().confirm) made.controller.confirm();
+      await made.idle();
+    };
+    const planned = (op: "write" | "erase") => {
+      made.controller.run(op);
+      const confirm = made.state().confirm;
+      made.controller.dismissConfirm();
+      return confirm?.kind === op ? confirm.backup : null;
+    };
+    return { ...made, open, go, planned };
+  }
+
+  it("reads, writes and verifies it, and leaves the program alone", async () => {
+    const { controller, state, fake, go, open } = await rig();
+    controller.chooseRegion("data");
+    await go("read");
+    expect(state().buffer?.bytes).toEqual(KEYS);
+    expect(state().outcome?.title).toContain("EEPROM");
+    expect(bufferSizeCheck(state()).status).toBe("match");
+    controller.chooseRegion("code");
+    expect(state().buffer).toBeNull();
+    controller.chooseRegion("data");
+    expect(state().buffer?.bytes).toEqual(KEYS);
+
+    await open("/keys.bin");
+    controller.confirm();
+    await soon(() => expect(state().buffer?.bytes).toEqual(ramp(4, 0x70)));
+    await go("write");
+    expect(state().outcome?.title).toBe(`Wrote ${MCU}'s EEPROM`);
+    expect(fake.socket?.eeprom).toEqual(ramp(4, 0x70));
+    expect(fake.socket?.memory).toEqual(PROGRAM);
+    // Only what it replaced was backed up.
+    expect(Object.values(fake.saved)).toEqual([KEYS]);
+    await go("verify");
+    expect(state().outcome?.title).toBe("Verify passed");
+    expect(fake.calls.filter((c) => c.kind === "code")).toEqual([]);
+  });
+
+  it("backs up both when writing the program or erasing takes the EEPROM", async () => {
+    const { state, fake, go, open } = await rig();
+    await open("/prog.bin");
+    await go("write");
+    expect(fake.socket?.memory).toEqual(ramp(16, 9));
+    expect(fake.socket?.eeprom).toEqual(new Uint8Array(4).fill(0xff));
+    expect(Object.values(fake.saved)).toEqual([PROGRAM, KEYS]);
+    expect(state().outcome?.details.join(" ")).toMatch(/\.bin and \S+-data\.bin \(the EEPROM\)\.$/);
+    expect(logText(state().log)).toContain("EEPROM backup saved to");
+  });
+
+  it("counts earlier reads only when they cover what's at risk", async () => {
+    const { controller, go, planned, fake, idle } = await rig();
+    await go("read");
+    expect(planned("erase")).toBe("read");
+    controller.chooseRegion("data");
+    await go("read");
+    expect(planned("erase")).toBe("last_read");
+    expect(planned("write")).toBe("last_read");
+    controller.chooseRegion("code");
+    expect(planned("write")).toBe("last_read");
+    // One failed read, and none of them count.
+    fake.failNext({ kind: "minipro", message: "x", device_state: null });
+    controller.run("read");
+    controller.confirm();
+    await idle();
+    expect(planned("erase")).toBe("read");
+  });
+
+  it("goes back to the program on a chip with no EEPROM, and loses nothing", async () => {
+    const { controller, state, go, ready } = await rig();
+    controller.chooseRegion("data");
+    await go("read");
+    for (const chip of ["EEPROM16", "FLASH(OTP)"]) {
+      await ready(chip);
+      expect(state().region, chip).toBe("code");
+      expect(state().buffer, chip).toBeNull();
+      controller.chooseRegion("data");
+      expect(state().region, chip).toBe("code");
+    }
+    await ready(MCU);
+    controller.chooseRegion("data");
+    expect(state().buffer?.bytes).toEqual(KEYS);
+  });
+
+  it("asks about either buffer before closing", async () => {
+    const { controller, state, go } = await rig();
+    controller.chooseRegion("data");
+    await go("read");
+    controller.chooseRegion("code");
+    expect(controller.requestClose()).toBe(false);
+    expect(state().confirm).toEqual({ kind: "close", stop: null, unsaved: null, eeprom: "read" });
+  });
+
+  it("saves under a name of its own, and isn't what the next run reopens", async () => {
+    const storage = memoryStorage();
+    const { controller, dialogs, go, open } = await rig({}, settingsStore(storage));
+    await open("/prog.bin");
+    const before = settingsStore(storage).loadLastBuffer();
+    controller.chooseRegion("data");
+    await go("read");
+    dialogs.save.mockResolvedValue("/mine.bin");
+    await controller.save();
+    expect(dialogs.save).toHaveBeenLastCalledWith("ATMEGA328P_DIP28-eeprom.bin");
+    expect(settingsStore(storage).loadLastBuffer()).toEqual(before);
+  });
+
+  it("doesn't switch memory under a running operation", async () => {
+    const { controller, state, fake, idle } = await rig();
+    fake.hold();
+    controller.run("read");
+    controller.chooseRegion("data");
+    expect(state().region).toBe("code");
+    fake.release();
+    await idle();
+    expect(state().buffer?.bytes).toEqual(PROGRAM);
   });
 });

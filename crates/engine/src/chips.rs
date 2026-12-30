@@ -345,6 +345,30 @@ pub enum MemoryUnit {
     Bits,
 }
 
+/// minipro's protocol ids for the microcontrollers whose data memory is
+/// EEPROM. The first row is the TL866II+/T48/T56 and T76 lists' numbering,
+/// the second the TL866A/CS's; no number means one thing in one and another
+/// in the other.
+const EEPROM_PROTOCOLS: &[u32] = &[
+    0x18, 0x19, 0x1a, 0x1d, 0x1e, 0x1f, 0x21, 0x23, 0x2e, //
+    0x63, 0x64, 0x65, 0x71, 0x73, 0x84, 0x86,
+];
+
+/// How much EEPROM a chip has, if it has any.
+///
+/// minipro's `Memory:` line can't say: it prints every extra memory as
+/// "+ n Bytes". On a microcontroller that's EEPROM. On a 25-series or
+/// parallel flash it's one-time-programmable registers, on an eMMC it's card
+/// registers, and on an 87C51 it's a second area `-c data` doesn't reach.
+/// Writing the first of those can't be undone, so only the protocols known
+/// to be microcontrollers with EEPROM count.
+fn eeprom_size(protocol: Option<u32>, memory: Option<&ChipMemory>) -> Option<u64> {
+    if !EEPROM_PROTOCOLS.contains(&protocol?) {
+        return None;
+    }
+    memory?.data_sizes.first().copied().filter(|&size| size > 0)
+}
+
 /// A chip's memory, from minipro's `Memory:` line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChipMemory {
@@ -408,6 +432,10 @@ pub struct ChipInfo {
     pub available_on: Vec<Programmer>,
     /// Memory sizes. `None` for logic ICs.
     pub memory: Option<ChipMemory>,
+    /// The size in bytes of a microcontroller's EEPROM: the data memory
+    /// `-c data` works on. `None` for every other chip, whatever extra
+    /// memories minipro lists. See [`eeprom_size`].
+    pub eeprom: Option<u64>,
     /// How the chip is connected.
     pub socket: Option<ChipSocket>,
     /// The picture Xgpro shows for the chip's in-circuit wiring, e.g.
@@ -442,6 +470,7 @@ impl ChipInfo {
             kind: ChipKind::Programmable,
             available_on: Vec::new(),
             memory: None,
+            eeprom: None,
             socket: None,
             icsp: None,
             protocol: None,
@@ -476,6 +505,7 @@ impl ChipInfo {
                 });
             }
         }
+        info.eeprom = eeprom_size(info.protocol, info.memory.as_ref());
         Some(info)
     }
 }
@@ -1065,6 +1095,7 @@ mod tests {
                     bytes: Some(4_194_304),
                     data_sizes: vec![],
                 }),
+                eeprom: None,
                 socket: Some(ChipSocket::Dip { pins: 8 }),
                 icsp: Some("ICP009.JPG".into()),
                 protocol: Some(0x03),
@@ -1256,6 +1287,7 @@ mod tests {
                 kind: ChipKind::Logic,
                 available_on: vec![],
                 memory: None,
+                eeprom: None,
                 socket: Some(ChipSocket::Dip { pins: 14 }),
                 icsp: None,
                 protocol: None,
@@ -1458,6 +1490,7 @@ mod tests {
                     "data_sizes": [256],
                 },
                 "socket": {"kind": "dip", "pins": 33},
+                "eeprom": null,
                 "icsp": null,
                 "protocol": 18,
                 "read_buffer_size": 32768,
@@ -1477,5 +1510,74 @@ mod tests {
             serde_json::json!({"kind": "icsp_only"})
         );
         assert_eq!(serde_json::to_value(ChipKind::Logic).unwrap(), "logic");
+    }
+
+    #[test]
+    fn eeprom_is_a_microcontrollers_data_memory_and_nothing_elses() {
+        let memory = |data_sizes: &[u64]| ChipMemory {
+            size: 1024,
+            unit: MemoryUnit::Bytes,
+            bytes: Some(1024),
+            data_sizes: data_sizes.to_vec(),
+        };
+        // An ATmega328P, and one on the TL866A's list.
+        assert_eq!(eeprom_size(Some(0x1d), Some(&memory(&[1024]))), Some(1024));
+        assert_eq!(
+            eeprom_size(Some(0x71), Some(&memory(&[512, 64]))),
+            Some(512)
+        );
+        // A tiny with none, and a chip minipro says little about.
+        assert_eq!(eeprom_size(Some(0x1d), Some(&memory(&[]))), None);
+        assert_eq!(eeprom_size(None, Some(&memory(&[64]))), None);
+        // One-time-programmable registers of a 25-series and a parallel
+        // flash, an eMMC's registers, an 87C51's second area.
+        for protocol in [0x03, 0x04, 0x12, 0x31, 0x22, 0x85] {
+            assert_eq!(eeprom_size(Some(protocol), Some(&memory(&[256]))), None);
+        }
+    }
+
+    /// The protocol list against the databases themselves: every
+    /// microcontroller with data memory, and no other kind of chip.
+    #[test]
+    fn the_eeprom_protocols_match_both_databases() {
+        let vendor = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor");
+        let field = |ic: &str, name: &str| -> Option<String> {
+            let rest = &ic[ic.find(&format!("\n          {name}=\""))?..];
+            Some(rest.split('"').nth(1)?.to_string())
+        };
+        let number = |text: Option<String>| {
+            text.and_then(|t| u32::from_str_radix(t.trim_start_matches("0x"), 16).ok())
+        };
+        for build in ["minipro", "minipro-t76"] {
+            let path = vendor.join(build).join("infoic.xml");
+            let Ok(xml) = std::fs::read(&path) else {
+                eprintln!("skipped: {} isn't checked out", path.display());
+                continue;
+            };
+            let xml = String::from_utf8_lossy(&xml);
+            let (mut with, mut seen) = (0, 0);
+            for ic in xml.split("<ic\n").skip(1) {
+                let ic = format!("\n{}", ic.split("/>").next().unwrap());
+                let protocol = number(field(&ic, "protocol_id")).expect("a protocol");
+                let listed = EEPROM_PROTOCOLS.contains(&protocol);
+                let is_mcu = field(&ic, "type").as_deref() == Some("2");
+                let data = number(field(&ic, "data_memory_size")).unwrap_or(0) > 0;
+                let user = number(field(&ic, "data_memory2_size")).unwrap_or(0) > 0;
+                let name = field(&ic, "name");
+                seen += 1;
+                if listed {
+                    assert!(is_mcu, "{build}: {name:?} isn't a microcontroller");
+                    // Its first extra memory would be the wrong one.
+                    assert!(data || !user, "{build}: {name:?}");
+                } else {
+                    assert!(!(is_mcu && data), "{build}: {name:?} was missed");
+                }
+                with += u32::from(listed && data);
+            }
+            assert!(
+                seen > 1000 && with > 100,
+                "{build}: {seen} chips, {with} with EEPROM"
+            );
+        }
     }
 }

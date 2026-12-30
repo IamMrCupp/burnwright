@@ -236,6 +236,12 @@ export interface ChipInfo {
   available_on: Programmer[];
   /** `null` for logic ICs. */
   memory: ChipMemory | null;
+  /**
+   * The size in bytes of a microcontroller's EEPROM: what `data` memory is.
+   * `null` for every other chip, whatever `memory.data_sizes` lists: on a
+   * flash chip that's registers a write can't be undone in.
+   */
+  eeprom: number | null;
   socket: ChipSocket | null;
   /** Xgpro's picture of the in-circuit wiring, e.g. "ICP009.JPG". `null`: no ICSP mode. */
   icsp: string | null;
@@ -296,7 +302,8 @@ export type ProgressEvent =
  */
 export type BackupStep =
   | { step: "started" }
-  | { step: "saved"; path: string }
+  /** One for each memory that wasn't blank. */
+  | { step: "saved"; path: string; region: MemoryKind }
   /** The chip read back erased, so there was nothing to save. */
   | { step: "blank" };
 

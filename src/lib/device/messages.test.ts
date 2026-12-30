@@ -8,6 +8,7 @@ import {
   isBlankId,
 } from "./messages";
 import { NO_OVERRIDES } from "./state";
+import type { Confirm } from "./state";
 
 const device: DeviceInfo = {
   programmer: "T48",
@@ -166,7 +167,7 @@ describe("the backup before a write or erase", () => {
       ["erase", "Erase without a backup"],
     ] as const) {
       const copy = confirmCopy(
-        { kind, chip: "X", overrides: NO_OVERRIDES, backup: "read" },
+        { kind, chip: "X", region: "code", overrides: NO_OVERRIDES, backup: "read" } as Confirm,
         context,
       );
       expect(copy.paragraphs.join(" ")).toContain("saves a backup first");
@@ -175,12 +176,29 @@ describe("the backup before a write or erase", () => {
     }
   });
 
-  it("says what it leaves out", () => {
-    const copy = confirmCopy(
-      { kind: "erase", chip: "X", overrides: NO_OVERRIDES, backup: "read" },
-      { ...context, dataMemory: true },
+  it("covers the EEPROM when the operation takes that too", () => {
+    const text = (confirm: Confirm) =>
+      confirmCopy(confirm, { ...context, eeprom: true }).paragraphs.join(" ");
+    const common = { chip: "X", overrides: NO_OVERRIDES, backup: "read" } as const;
+    expect(text({ kind: "write", region: "code", ...common })).toContain(
+      "minipro erases the whole chip first, and that usually takes the EEPROM with it. The backup has both",
     );
-    expect(copy.paragraphs.join(" ")).toContain("data memory (EEPROM) too, and that isn't saved");
+    expect(text({ kind: "erase", ...common })).toContain(
+      "That includes the EEPROM. The backup has both.",
+    );
+    const eeprom = text({ kind: "write", region: "data", ...common });
+    expect(eeprom).toContain("This replaces X's EEPROM with the buffer (16 bytes)");
+    expect(eeprom).toContain("minipro is told not to erase the chip first, so the program stays.");
+    expect(eeprom).not.toContain("The backup has both");
+    expect(confirmCopy({ kind: "erase", ...common }, context).paragraphs.join(" ")).not.toContain("EEPROM");
+  });
+
+  it("doesn't tell anyone to erase the chip over a stopped EEPROM write", () => {
+    const stopped = { kind: "cancelled", message: "x", device_state: "may_be_inconsistent" };
+    const said = failureOutcome("write", "X's EEPROM", stopped, NO_OVERRIDES, "T48", "data");
+    expect(said.details.join(" ")).toBe(
+      "X's EEPROM may be half-written. The program wasn't being written. Write the EEPROM again before trusting what's in it.",
+    );
   });
 
   it("keeps the usual words, and the retry, for a failure that isn't about reading", () => {

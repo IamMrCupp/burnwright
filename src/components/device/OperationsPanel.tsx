@@ -1,4 +1,5 @@
 import { memo, useId, type ReactNode } from "react";
+import { regionName } from "../../lib/device/chip";
 import {
   OP_LABELS,
   type Availability,
@@ -41,13 +42,14 @@ export interface OperationsPanelProps {
 }
 
 function progressLabel(running: RunningOp): string {
+  const name = regionName(running.chip, running.region);
   if (running.phase === "readback") {
-    return `Reading ${running.chip} back to show the differences${running.stage ? `: ${running.stage}` : ""}`;
+    return `Reading ${name} back to show the differences${running.stage ? `: ${running.stage}` : ""}`;
   }
   if (running.phase === "backup") {
     return `Backing up ${running.chip} first${running.stage ? `: ${running.stage}` : ""}`;
   }
-  return `${OP_LABELS[running.op]} ${running.chip}: ${running.stage ?? "starting"}`;
+  return `${OP_LABELS[running.op]} ${name}: ${running.stage ?? "starting"}`;
 }
 
 /**
