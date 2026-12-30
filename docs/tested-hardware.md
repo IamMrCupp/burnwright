@@ -32,18 +32,18 @@ tool read back what burnwright wrote. A dash means it wasn't tried.
 | W25Q128JV@SOIC8 | T48, firmware 00.1.35 | Ubuntu 26.04 | 0.27.0 | Yes | Yes | [#224](https://github.com/IamMrCupp/burnwright/pull/224) | @IamMrCupp |
 | W25Q128JV@SOIC8 | T76, firmware 00.1.17 | Ubuntu 26.04 | Test build before 0.28.0 | Yes | Yes | [#226](https://github.com/IamMrCupp/burnwright/pull/226) | @IamMrCupp |
 | W25Q128JV@SOIC8 | T76, firmware 00.1.17 | Ubuntu 26.04 | 0.37.0 | Yes | Yes | [#267](https://github.com/IamMrCupp/burnwright/pull/267) | @IamMrCupp |
+| W25Q128JV@SOIC8 | T48, firmware 00.1.35 | Ubuntu 26.04 | 0.37.1 | Yes | Yes | [#272](https://github.com/IamMrCupp/burnwright/pull/272) | @IamMrCupp |
 
-All three used the same chip in a SOIC-8 adapter, and all were erased and
+All four used the same chip in a SOIC-8 adapter, and all were erased and
 written from burnwright's own window. A few things to know about them:
 
-- **The 0.37.0 row is a backup and restore.** burnwright read the chip, saved it
-  as the backup, wrote a changed image, then wrote the backup back. The chip
-  ended up byte-identical to a copy taken before the test.
+- **The 0.37 rows are a backup and restore.** burnwright read the chip, saved it
+  as the backup, wrote a changed image, then wrote the backup back. Both times
+  the chip ended up byte-identical to a copy taken before the test.
 - **The other tool was minipro on the command line**, not Xgpro. So they prove
   burnwright's part, and nobody's checked minipro's against Xgpro yet.
-- **The T48 wrote at 3 MHz**, which is what 0.27.0 used. The 7.5 MHz that 0.28.0
-  defaults to has erased and written the same chip, but through the bundled
-  minipro on the command line. [#224](https://github.com/IamMrCupp/burnwright/pull/224) has those runs.
+- **The T48's two rows ran at different speeds.** 0.27.0 wrote at 3 MHz, and
+  0.37.1 at the 7.5 MHz it's defaulted to since 0.28.0.
 
 On macOS, a T48 and a T76 have been found and identified, but only with an
 empty socket. Your chip could be the next row.
