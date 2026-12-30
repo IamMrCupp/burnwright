@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.0](https://github.com/IamMrCupp/burnwright/compare/v0.31.0...v0.32.0) (2026-12-30)
+
+
+### Features
+
+* **bench:** back up a chip before every write and erase ([#245](https://github.com/IamMrCupp/burnwright/issues/245)) ([906b750](https://github.com/IamMrCupp/burnwright/commit/906b750aab3b6417fd12d481b583022069f329f6))
+
 ## [0.31.0](https://github.com/IamMrCupp/burnwright/compare/v0.30.0...v0.31.0) (2026-12-29)
 
 
