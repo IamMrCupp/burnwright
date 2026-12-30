@@ -430,8 +430,8 @@ function ChipDetails({ info, programmer }: { info: ChipInfo; programmer: Program
       )}
       {info.kind === "logic" && (
         <p className="notice">
-          {info.name} is a logic IC. minipro can only test it: there is nothing to read,
-          write or erase, and burnwright doesn't run logic tests yet.
+          {info.name} is a logic IC. Press Test to check it against its truth table. Make sure
+          it's the part you picked first: the test powers the pins that part uses.
         </p>
       )}
     </>

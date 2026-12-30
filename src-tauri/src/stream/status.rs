@@ -28,6 +28,8 @@ pub enum StreamOperation {
     Write,
     /// The chip ID and pin-contact test.
     Check,
+    /// The logic chip test.
+    Test,
 }
 
 /// How an operation ended.

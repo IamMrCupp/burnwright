@@ -55,6 +55,8 @@ export interface FakeSocket {
   fuses?: FuseSet;
   /** Writes and erases don't take: the read-back then fails. */
   writeProtected?: boolean;
+  /** Pins that get a logic test wrong, for a logic chip. */
+  deadPins?: number[];
   /** Socket pins that don't make contact, for the pin test. */
   badPins?: number[];
 }
@@ -893,6 +895,31 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
         .map(entryOf);
       opts.onProgress?.({ type: "info", message: `${found.length} device(s) found.` });
       return { device: { ...programmer, chip: null }, id, chips: found };
+    },
+
+    async logicTest(part, opts = {}) {
+      fake.calls.push({ command: "logicTest", part });
+      lastReads = [];
+      const { socket } = open(part, "-T", opts);
+      await step("operation", false, opts.signal);
+      const dead = socket.deadPins ?? [];
+      // A 7400: four NAND gates, inputs then output.
+      const vectors = [
+        ["0", "0", "H"],
+        ["0", "1", "H"],
+        ["1", "0", "H"],
+        ["1", "1", "L"],
+      ].map(([a, b, y]) => {
+        const expected = `${a}${b}${y}${a}${b}${y}G${y}${a}${b}${y}${a}${b}V`;
+        return { expected, wrong: dead.filter((pin) => "HLZ".includes(expected[pin - 1])) };
+      });
+      const errors = vectors.reduce((sum, v) => sum + v.wrong.length, 0);
+      opts.onProgress?.(
+        errors > 0
+          ? { type: "error", message: `Logic test failed: ${errors} errors encountered.` }
+          : { type: "info", message: "Logic test successful." },
+      );
+      return { pins: 14, vectors };
     },
 
     async read(part, kind, opts = {}) {

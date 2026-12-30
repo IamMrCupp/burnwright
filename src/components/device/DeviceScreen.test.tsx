@@ -428,16 +428,22 @@ describe("chip picker", () => {
     ).toBeInTheDocument();
   });
 
-  it("turns the memory operations off for a logic IC and says why", async () => {
-    setup();
+  it("gives a logic IC a test in place of the memory operations", async () => {
+    setup({ socket: { chip: "7400", memory: new Uint8Array(), deadPins: [6] } });
+    click("Detect");
+    await screen.findByText(/firmware 01/);
     await pick("7400");
     for (const name of ["Read", "Verify", "Blank check", "Erase", "Write"]) {
-      expect(button(name)).toBeDisabled();
+      expect(within(operations()).queryByRole("button", { name })).toBeNull();
     }
-    expect(within(operations()).getByText(/7400 is a logic IC/)).toBeInTheDocument();
     expect(
       within(screen.getByRole("region", { name: "Chip" })).getByText("None: a logic IC"),
     ).toBeInTheDocument();
+    click("Test");
+    const grid = await screen.findByRole("region", { name: "Logic test" });
+    expect(within(grid).getAllByRole("row")).toHaveLength(5);
+    expect(within(grid).getAllByRole("cell", { name: /wrong$/ })).toHaveLength(4);
+    expect(within(operations()).getByRole("alert")).toHaveTextContent("7400 failed");
   });
 });
 

@@ -105,6 +105,7 @@ pub fn run() {
             commands::detect,
             commands::check_chip,
             commands::detect_spi,
+            commands::logic_test,
             commands::read,
             commands::write,
             commands::verify,

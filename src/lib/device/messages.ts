@@ -12,6 +12,8 @@ import {
   type FuseFamily,
   type FuseSection,
   type FuseSet,
+  type LogicTest,
+  type Programmer,
 } from "../engine";
 import {
   fuseHex,
@@ -38,6 +40,7 @@ const NOT_DONE: Record<OpKind, string> = {
   erase: "Nothing was erased.",
   write: "Nothing was written.",
   check: "The chip wasn't checked.",
+  test: "The chip wasn't tested.",
 };
 
 /**
@@ -173,6 +176,46 @@ export function writeOutcome(
     chip,
     tone: "ok",
     title: `Wrote ${chip}`,
+    details,
+    retry: null,
+  };
+}
+
+/** The pins that got something wrong at least once, lowest first. */
+export function badPins(test: LogicTest): number[] {
+  return [...new Set(test.vectors.flatMap((v) => v.wrong))].sort((a, b) => a - b);
+}
+
+/** What a logic test found. `programmer` is whose list the chip is from. */
+export function logicOutcome(chip: string, test: LogicTest, programmer: Programmer): Outcome {
+  const pins = badPins(test);
+  const outputs = new Set(
+    test.vectors.flatMap((v) =>
+      [...v.expected].flatMap((letter, i) => ("LHZ".includes(letter) ? [i + 1] : [])),
+    ),
+  );
+  const steps = test.vectors.filter((v) => v.wrong.length > 0).length;
+  const details =
+    pins.length === 0
+      ? [`Every output did what a ${chip} should, over ${test.vectors.length} steps.`]
+      : [
+          `Pin${pins.length === 1 ? "" : "s"} ${joinList(pins)} got it wrong, in ${steps} of ${test.vectors.length} steps.`,
+        ];
+  if (pins.length > 0 && pins.length === outputs.size) {
+    details.push(
+      "That's every output. Before you bin it, check there's a chip in the socket, that it's the right way round, and that it's the part you picked.",
+    );
+  }
+  if (programmer === "tl866a" && test.vectors.some((v) => v.expected.includes("Z"))) {
+    details.push(
+      "A TL866A/CS can't tell an output that's switched off from one that's high, so the Z steps say less than they do on a newer programmer.",
+    );
+  }
+  return {
+    op: "test",
+    chip,
+    tone: pins.length === 0 ? "ok" : "error",
+    title: pins.length === 0 ? `${chip} passed` : `${chip} failed`,
     details,
     retry: null,
   };

@@ -151,6 +151,25 @@ other file. Save asks where to, so you can't write over one by accident.
 [Where the folder is](ec-backup.md#where-the-backup-goes), and what the file
 names mean. burnwright never deletes them — clearing them out is up to you.
 
+## Test a logic chip
+
+Is this 74LS245 dead or not? Pick a 74- or 4000-series chip by its number and
+the operations turn into one button, **Test**. minipro runs the chip through
+its truth table, and you get a verdict and a grid: a row for each step, a column
+for each pin, with the wrong ones marked.
+
+- **Pick the right part.** The test powers the pins that part uses, so the wrong
+  number can put 5 V somewhere it shouldn't go.
+- **Every output wrong?** It's more likely an empty socket, a chip the wrong way
+  round or the wrong part than a dead chip.
+- **A pass is a pass at low speed.** It checks the logic, not the timing, so a
+  chip that only fails hot or fast can still pass.
+- **A TL866A/CS sees less.** It can't tell an output that's switched off from
+  one that's high.
+
+minipro knows 261 kinds. Search by the plain number — `74245`, not `74LS245`.
+No logic chip has been through burnwright on a real programmer yet.
+
 ## The hex editor
 
 Type over bytes in the hex or the ASCII column. Nothing reaches the chip until

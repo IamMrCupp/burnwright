@@ -69,6 +69,8 @@ pub enum ProcessError {
     Failed {
         code: Option<i32>,
         message: String,
+        /// What it had written before it gave up.
+        stdout: Vec<u8>,
         stderr: String,
     },
     /// The run was cancelled and the child killed.
@@ -410,6 +412,7 @@ impl MiniproProcess {
         Err(ProcessError::Failed {
             code: status.code(),
             message,
+            stdout,
             stderr: stderr_text,
         })
     }
@@ -596,6 +599,7 @@ mod tests {
                 code,
                 message,
                 stderr,
+                ..
             } => {
                 assert_eq!(code, Some(1));
                 assert_eq!(

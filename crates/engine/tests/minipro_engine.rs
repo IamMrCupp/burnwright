@@ -131,6 +131,10 @@ fn main() {
         ),
         ("read_failure_is_reported", read_failure_is_reported),
         (
+            "a_logic_test_tells_a_bad_chip_from_a_test_that_failed",
+            a_logic_test_tells_a_bad_chip_from_a_test_that_failed,
+        ),
+        (
             "write_pipes_the_image_on_stdin",
             write_pipes_the_image_on_stdin,
         ),
@@ -845,6 +849,30 @@ fn fuses_are_for_our_own_minipro_and_never_an_ordinary_write() {
         fake.calls(),
         vec![args(&["-p", PART, "-c", "config", "-r", "-"])]
     );
+}
+
+/// A chip that fails is exit 1, like a test that couldn't run.
+fn a_logic_test_tells_a_bad_chip_from_a_test_that_failed() {
+    let good = b"      1  2  3  4  \n0000: \x1b[0m0  \x1b[0mL  \x1b[0mG  \x1b[0mV  \x1b[0m\n";
+    let bad = b"      1  2  3  4  \n0000: \x1b[0m0  \x1b[0;91mL- \x1b[0mG  \x1b[0mV  \x1b[0m\n";
+    let fake = Fake::new("logic-good").stdout(good);
+    let test = fake.engine().logic_test("7400", &ctx()).unwrap();
+    assert_eq!(test.errors(), 0);
+    assert_eq!(fake.calls(), vec![args(&["-p", "7400", "-T"])]);
+
+    let fake = Fake::new("logic-bad").stdout(bad).exit("1");
+    let test = fake.engine().logic_test("7400", &ctx()).unwrap();
+    assert_eq!(test.vectors[0].wrong, [2]);
+
+    // No grid, or one that doesn't match how minipro ended.
+    for (name, out, exit) in [
+        ("none", &b""[..], "1"),
+        ("odd-pass", &bad[..], "0"),
+        ("odd-fail", &good[..], "1"),
+    ] {
+        let fake = Fake::new(&format!("logic-{name}")).stdout(out).exit(exit);
+        assert!(fake.engine().logic_test("7400", &ctx()).is_err(), "{name}");
+    }
 }
 
 fn read_failure_is_reported() {

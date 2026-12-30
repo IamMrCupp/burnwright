@@ -39,6 +39,7 @@ use crate::chips::{self, ChipEntry, ChipInfo, ChipList, Programmer};
 use crate::fuses::{self, Fuse, FuseSection};
 use crate::image::TextEncoding;
 use crate::locate::MiniproBinary;
+use crate::logic::LogicTest;
 use crate::process::{DeviceState, ProcessError, ProcessOutput};
 use crate::progress::{Operation, ProgressEvent, ProgressParser};
 use crate::{DeviceInfo, Engine, EngineError, EngineResult, FirmwareStatus, MemoryKind, OpContext};
@@ -243,6 +244,31 @@ impl MiniproEngine {
 /// What a chip with no fuses in minipro's database gets.
 const NO_FUSES: &str = "minipro doesn't know this chip's fuses";
 
+/// The logic chip test. See [`crate::logic`].
+impl MiniproEngine {
+    /// Test the logic chip `part` in the socket (minipro `-T`). A chip that
+    /// fails is a result, not an error: an error means there's no telling.
+    pub fn logic_test(&self, part: &str, ctx: &OpContext) -> EngineResult<LogicTest> {
+        let args = part_args(part, &["-T"])?;
+        let (stdout, failed) = match self.run_raw(Operation::Other, args, None, ctx) {
+            Ok(output) => (output.stdout, None),
+            Err(err) => match err {
+                ProcessError::Failed { ref stdout, .. } => (stdout.clone(), Some(err)),
+                other => return Err(self.engine_error(other)),
+            },
+        };
+        match (LogicTest::parse(&stdout), failed) {
+            // minipro's word and the grid have to agree.
+            (Some(test), None) if test.errors() == 0 => Ok(test),
+            (Some(test), Some(_)) if test.errors() > 0 => Ok(test),
+            (_, Some(err)) => Err(self.engine_error(err)),
+            (_, None) => Err(EngineError::Minipro(
+                "can't make sense of the logic test's result".into(),
+            )),
+        }
+    }
+}
+
 /// [`MiniproEngine`]'s fuse operations. See [`crate::fuses`].
 impl MiniproEngine {
     fn check_knows_fuses(&self) -> EngineResult<()> {
@@ -384,12 +410,14 @@ impl Engine for MiniproEngine {
             Err(ProcessError::Failed {
                 code,
                 message,
+                stdout,
                 stderr,
             }) => (
                 stderr.clone(),
                 Some(ProcessError::Failed {
                     code,
                     message,
+                    stdout,
                     stderr,
                 }),
             ),
@@ -1348,6 +1376,7 @@ mod tests {
         ProcessError::Failed {
             code: Some(1),
             message: stderr.lines().last().unwrap_or_default().to_string(),
+            stdout: Vec::new(),
             stderr: stderr.to_string(),
         }
     }

@@ -17,6 +17,7 @@ import {
   type FuseFamily,
   type FuseSection,
   type FuseSet,
+  type LogicTest,
   type EngineErrorKind,
   type InspectReport,
   type Programmer,
@@ -26,8 +27,11 @@ import {
 } from "../engine";
 import { checkSize, chipListOf, T76_PLACEMENT, type Region, type SizeCheck, type Target } from "./chip";
 
-/** What the screen can do to a chip. `check` is the ID and pin-contact test. */
-export type OpKind = "read" | "verify" | "blank_check" | "erase" | "write" | "check";
+/**
+ * What the screen can do to a chip. `check` is the ID and pin-contact test,
+ * and `test` is for a logic chip, which has none of the others.
+ */
+export type OpKind = "read" | "verify" | "blank_check" | "erase" | "write" | "check" | "test";
 
 /** The name each operation goes by in buttons, headings and messages. */
 export const OP_LABELS: Record<OpKind, string> = {
@@ -37,6 +41,7 @@ export const OP_LABELS: Record<OpKind, string> = {
   erase: "Erase",
   write: "Write",
   check: "Check chip",
+  test: "Test",
 };
 
 /** minipro's checks the user has turned off for one run. */
@@ -334,6 +339,8 @@ export interface DeviceState {
   parked: BufferState | null;
   /** The selected chip's fuses as last read. Gone once they could differ. */
   fuses: FuseSet | null;
+  /** The selected logic chip's last test. */
+  logicTest: LogicTest | null;
   /** Why the last open or save failed. */
   fileError: string | null;
   /**
@@ -398,6 +405,7 @@ export function initialState(
     buffer: null,
     parked: null,
     fuses: null,
+    logicTest: null,
     fileError: null,
     fileBusy: null,
     running: null,
@@ -457,6 +465,7 @@ export type Action =
   /** The chip in the socket may not be the one that was read. */
   | { type: "last_read_forgotten" }
   | { type: "fuses_read"; fuses: FuseSet }
+  | { type: "logic_tested"; test: LogicTest }
   | { type: "op_readback" }
   | { type: "op_cancelling" }
   | { type: "op_finished"; outcome: Outcome }
@@ -513,6 +522,7 @@ function reduce(state: DeviceState, action: Action): DeviceState {
         ...state,
         lastRead: null,
         fuses: null,
+        logicTest: null,
         programmer: {
           ...state.programmer,
           status: "detecting",
@@ -644,6 +654,7 @@ function reduce(state: DeviceState, action: Action): DeviceState {
         lastRead: state.lastRead?.chip === chip.name ? state.lastRead : null,
         // All were about the chip that was selected before.
         fuses: null,
+        logicTest: null,
         outcome: null,
         diff: null,
       };
@@ -655,6 +666,7 @@ function reduce(state: DeviceState, action: Action): DeviceState {
         ...state,
         lastRead: null,
         fuses: null,
+        logicTest: null,
         chip: { ...state.chip, auto: { status: "running", pins: action.pins } },
       };
     case "auto_done":
@@ -689,6 +701,7 @@ function reduce(state: DeviceState, action: Action): DeviceState {
         chip: { ...state.chip, selected: null },
         lastRead: null,
         fuses: null,
+        logicTest: null,
         outcome: null,
         diff: null,
       };
@@ -772,6 +785,7 @@ function reduce(state: DeviceState, action: Action): DeviceState {
           },
           lastRead: action.op === "write" || action.op === "erase" ? null : state.lastRead,
           fuses: action.op === "write" || action.op === "erase" ? null : state.fuses,
+          logicTest: null,
           outcome: null,
           confirm: null,
           diff: null,
@@ -781,6 +795,8 @@ function reduce(state: DeviceState, action: Action): DeviceState {
       );
     case "last_read_forgotten":
       return state.lastRead === null ? state : { ...state, lastRead: null };
+    case "logic_tested":
+      return { ...state, logicTest: action.test };
     case "fuses_read":
       return { ...state, fuses: action.fuses };
     case "op_readback":
@@ -1098,10 +1114,11 @@ export function operationAvailability(state: DeviceState, op: OpKind): Availabil
     return no(`burnwright has no details for ${selected.name}, so it can't work on it.`);
   }
   if (lookup.info.kind === "logic") {
-    return no(
-      `${selected.name} is a logic IC. minipro can only test it: there is nothing to read, write or erase.`,
-    );
+    return op === "test"
+      ? READY
+      : no(`${selected.name} is a logic IC: there is nothing to read, write or erase.`);
   }
+  if (op === "test") return no("Only a logic IC has a test.");
   if (op === "verify" || op === "write") {
     if (!state.buffer) return no("Open a file or read a chip first: the buffer is empty.");
     if (state.buffer.bytes.length === 0) return no("The buffer has no bytes in it.");

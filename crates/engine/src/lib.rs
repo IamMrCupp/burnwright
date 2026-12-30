@@ -32,6 +32,7 @@ pub mod flashrom;
 pub mod fuses;
 pub mod image;
 pub mod locate;
+pub mod logic;
 pub mod minipro_backend;
 pub mod process;
 pub mod progress;
@@ -55,6 +56,7 @@ pub use flashrom::{
 pub use fuses::{Fuse, FuseFamily, FuseSection, FuseSet};
 pub use image::{DEFAULT_FILL, ImageError, ImageFormat};
 pub use locate::{LocateError, MINIPRO_ENV, MiniproBinary, MiniproLocator, MiniproSource};
+pub use logic::{LogicTest, LogicVector};
 pub use minipro_backend::MiniproBackend;
 pub use process::{
     CancelHandle, DeviceState, MiniproCommand, MiniproProcess, ProcessError, ProcessOutput,

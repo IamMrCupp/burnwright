@@ -48,9 +48,9 @@ use engine::diagnose::Diagnosis;
 use engine::{
     AlgorithmFile, AlgorithmSearch, AlgorithmUser, AttachedProgrammer, BackupReceipt, Bench,
     ChipCatalog, ChipCheck, ChipInfo, ChipList, ChipRead, ChipSearch, DeviceInfo, DeviceState,
-    Engine, EngineError, EngineResult, Fuse, FuseSection, FuseSet, ImageFormat, MemoryKind,
-    MiniproBackend, MiniproBuild, MiniproEngine, MiniproRoutes, MiniproSource, OpContext,
-    Overrides, Probe, Programmer, ProgressEvent, Session, SpiDetect, SpiPins, SpiSpeed,
+    Engine, EngineError, EngineResult, Fuse, FuseSection, FuseSet, ImageFormat, LogicTest,
+    MemoryKind, MiniproBackend, MiniproBuild, MiniproEngine, MiniproRoutes, MiniproSource,
+    OpContext, Overrides, Probe, Programmer, ProgressEvent, Session, SpiDetect, SpiPins, SpiSpeed,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -298,6 +298,28 @@ pub async fn check_chip(
         Overrides::default(),
         channel_sink(on_progress),
         move |e, ctx| e.check_chip(&part, pin_check, ctx),
+    )
+    .await
+}
+
+/// Test the logic chip `part` in the socket (`-T`). A chip that fails the
+/// test resolves, with the pins that got it wrong; a rejection means the test
+/// didn't run.
+#[tauri::command]
+pub async fn logic_test(
+    ops: State<'_, DeviceOps>,
+    part: String,
+    op_id: String,
+    on_progress: Channel<ProgressEvent>,
+) -> CommandResult<LogicTest> {
+    // Whatever was read before isn't what's in the socket now.
+    ops.take_reads();
+    run_op(
+        &ops,
+        op_id,
+        Overrides::default(),
+        channel_sink(on_progress),
+        move |e, ctx| e.logic_test(&part, ctx),
     )
     .await
 }
