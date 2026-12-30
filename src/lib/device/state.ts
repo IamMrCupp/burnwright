@@ -3,7 +3,9 @@
 // results, and the components render what the selectors return.
 import {
   programmerFromModel,
+  algorithmUser,
   type AlgorithmFile,
+  type AlgorithmUser,
   type AttachedProgrammer,
   type BackupChoice,
   type ChipEntry,
@@ -286,23 +288,24 @@ export const LOG_LIMIT = 2000;
 export interface DeviceState {
   programmer: ProgrammerState;
   /**
-   * Where the T76's `algorithm.xml` stands, once the engine has been asked.
-   * Only a T76 needs it; see `needsAlgorithmFile`.
+   * Where the `algorithm.xml` of each programmer that takes one stands, once
+   * the engine has been asked. See `detectedAlgorithmUser` for the one that
+   * matters now.
    */
-  algorithms: AlgorithmFile | null;
+  algorithms: Record<AlgorithmUser, AlgorithmFile | null>;
   /**
    * Why the algorithm file remembered from the last run couldn't be handed
-   * to the engine, when it couldn't. Until that works, operations run
-   * without it.
+   * to the engine, when it couldn't. Until that works, operations on that
+   * programmer run without it.
    */
-  algorithmsRestoreError: string | null;
+  algorithmsRestoreError: Record<AlgorithmUser, string | null>;
   chip: ChipState;
   buffer: BufferState | null;
   /** Why the last open or save failed. */
   fileError: string | null;
   /**
    * A file is being picked and opened, the buffer is being saved, or the
-   * T76's algorithm file is being picked. Until it's done no operation
+   * programmer's algorithm file is being picked. Until it's done no operation
    * starts and no other file panel opens: the buffer an operation works on,
    * and the one its confirmation described, must be the one on screen, and
    * an operation must run with the algorithm file the screen names.
@@ -346,8 +349,8 @@ export function initialState(
       usb: null,
       manual: "t48",
     },
-    algorithms: null,
-    algorithmsRestoreError: null,
+    algorithms: { t56: null, t76: null },
+    algorithmsRestoreError: { t56: null, t76: null },
     chip: {
       query: "",
       search: IDLE_SEARCH,
@@ -379,8 +382,8 @@ export type Action =
   | { type: "diagnosed"; diagnosis: Diagnosis | null }
   | { type: "detect_failed"; message: string }
   | { type: "programmer_chosen"; programmer: Programmer }
-  | { type: "algorithms_checked"; algorithms: AlgorithmFile | null }
-  | { type: "algorithms_restore"; error: string | null }
+  | { type: "algorithms_checked"; programmer: AlgorithmUser; algorithms: AlgorithmFile | null }
+  | { type: "algorithms_restore"; programmer: AlgorithmUser; error: string | null }
   | { type: "query_changed"; query: string }
   | { type: "search_done"; query: string; result: ChipSearch }
   | { type: "search_failed"; query: string; message: string }
@@ -481,10 +484,19 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
       });
 
     case "algorithms_checked":
-      return { ...state, algorithms: action.algorithms };
+      return {
+        ...state,
+        algorithms: { ...state.algorithms, [action.programmer]: action.algorithms },
+      };
     case "algorithms_restore":
-      if (state.algorithmsRestoreError === action.error) return state;
-      return { ...state, algorithmsRestoreError: action.error };
+      if (state.algorithmsRestoreError[action.programmer] === action.error) return state;
+      return {
+        ...state,
+        algorithmsRestoreError: {
+          ...state.algorithmsRestoreError,
+          [action.programmer]: action.error,
+        },
+      };
 
     case "query_changed": {
       const query = action.query;
@@ -840,11 +852,11 @@ export function detectedProgrammer(state: DeviceState): Programmer | null {
 }
 
 /**
- * Whether the detected programmer loads its bitstreams from `algorithm.xml`
- * and burnwright can point it at one: the T76.
+ * The detected programmer, when it's one that loads its bitstreams from
+ * `algorithm.xml`: a T56 or a T76. `null` for any other, and for none.
  */
-export function needsAlgorithmFile(state: DeviceState): boolean {
-  return detectedProgrammer(state) === "t76";
+export function detectedAlgorithmUser(state: DeviceState): AlgorithmUser | null {
+  return algorithmUser(detectedProgrammer(state));
 }
 
 /** Whose chip list the picker searches: the detected programmer's, else the one chosen by hand. */

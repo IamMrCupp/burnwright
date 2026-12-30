@@ -13,10 +13,10 @@
 // Picking MX25L3206E@SOP8 gives a chip ID mismatch; "Open…" loads an image
 // that's a few bytes different from the chip, so Verify shows a diff.
 //
-// `?programmer=none` starts with nothing plugged in, `?programmer=t76` or
-// `tl866ii` with another model, and `?firmware=old` with out-of-date
+// `?programmer=none` starts with nothing plugged in, `?programmer=t76`,
+// `t56` or `tl866ii` with another model, and `?firmware=old` with out-of-date
 // firmware. `?also=t76` plugs a second one in beside it, to pick between.
-// The pretend T76 has no algorithm file until one is chosen
+// The pretend T56 and T76 have no algorithm file until one is chosen
 // ("Choose file…" picks a pretend one; `?algorithms=installed` starts with
 // one where minipro looks).
 //
@@ -160,7 +160,7 @@ export function previewSetup(): {
     stepMs: 120,
     steps: 20,
     algorithmFile: params.get("algorithms") === "installed" ? FAKE_ALGORITHM_DEFAULT : null,
-    algorithmFiles: ["/preview/xgecu/algorithm.xml"],
+    algorithmFiles: ["/preview/t56/algorithm.xml", "/preview/t76/algorithm.xml"],
   });
   let opens = 0;
   return {
@@ -176,7 +176,7 @@ export function previewSetup(): {
                 .pop() ?? null)
             : (opens++ % 2 === 0 ? "/preview/firmware.bin" : "/preview/short.bin"),
         save: async (suggested) => `/preview/${suggested.split("/").pop()}`,
-        openAlgorithms: async () => "/preview/xgecu/algorithm.xml",
+        openAlgorithms: async (programmer) => `/preview/${programmer}/algorithm.xml`,
       },
       recent: recentStore(window.localStorage),
       settings: settingsStore(window.localStorage),

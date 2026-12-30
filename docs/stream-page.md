@@ -70,8 +70,8 @@ While it's on, a file path on either bench is cut down to the file's name:
 user name and maybe a client's. A folder on its own reads `[hidden]`, and so
 does a path that might be one. That covers the log (burnwright's own lines
 and minipro's and flashrom's command lines), the buffer's tooltip, error
-messages, the T76's algorithm file and the EC bench's flashrom and backup
-lines.
+messages, a T56's or T76's algorithm file and the EC bench's flashrom and
+backup lines.
 
 The programmer's own numbers go too: minipro prints a `Device code:` and a
 `Serial code:` on every detect, and both read `[hidden]`.

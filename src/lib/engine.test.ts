@@ -135,14 +135,18 @@ describe("algorithm file", () => {
   it("asks for the state and sets the path by the commands' names", async () => {
     const status = { configured: null, found: null, default_path: "/s/algorithm.xml" };
     invoke.mockResolvedValue(status);
-    await expect(engine.algorithmFile()).resolves.toEqual(status);
-    expect(invoke).toHaveBeenLastCalledWith("algorithm_file");
-    await engine.setAlgorithmPath("/home/me/algorithm.xml");
+    await expect(engine.algorithmFile("t56")).resolves.toEqual(status);
+    expect(invoke).toHaveBeenLastCalledWith("algorithm_file", { programmer: "t56" });
+    await engine.setAlgorithmPath("t56", "/home/me/algorithm.xml");
     expect(invoke).toHaveBeenLastCalledWith("set_algorithm_path", {
+      programmer: "t56",
       path: "/home/me/algorithm.xml",
     });
-    await engine.setAlgorithmPath(null);
-    expect(invoke).toHaveBeenLastCalledWith("set_algorithm_path", { path: null });
+    await engine.setAlgorithmPath("t56", null);
+    expect(invoke).toHaveBeenLastCalledWith("set_algorithm_path", {
+      programmer: "t56",
+      path: null,
+    });
   });
 
   it("is missing only when burnwright knows where minipro looks", () => {

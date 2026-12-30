@@ -10,6 +10,7 @@
 // half-done when it's cancelled.
 import type {
   AlgorithmFile,
+  AlgorithmUser,
   BackupChoice,
   ChangeOptions,
   ChipCheck,
@@ -28,6 +29,7 @@ import type {
   Programmer,
   SpiDetect,
 } from "../lib/engine";
+import { algorithmUser, programmerFromModel } from "../lib/engine";
 import type { DeviceEngine } from "../lib/device/controller";
 
 /** A chip in the fake database. */
@@ -63,7 +65,8 @@ export interface FakeEngineOptions {
   diagnosis?: Diagnosis;
   /**
    * An `algorithm.xml` that exists where minipro looks on its own. Default:
-   * none, as on a machine where nobody has installed one. Only a T76 cares.
+   * none, as on a machine where nobody has installed one. Only a T56 or T76
+   * cares, and they look in the same place.
    */
   algorithmFile?: string | null;
   /** Paths that hold a usable algorithm file, for `setAlgorithmPath`. */
@@ -78,6 +81,8 @@ export interface FakeEngineOptions {
 
 /** One call the fake received, for tests to assert on. */
 export interface FakeCall {
+  /** Whose algorithm file, for the two commands that ask. */
+  programmer?: AlgorithmUser;
   command: string;
   part?: string;
   options?: Pick<OperationOptions, "ignoreChipId" | "ignoreSize" | "spiSpeed">;
@@ -112,8 +117,8 @@ export interface FakeEngine extends DeviceEngine {
   failNext(error: EngineError): void;
   /** Fail the next backup with `error`: the write or erase it's for never starts. */
   failBackup(error: EngineError): void;
-  /** The algorithm file chosen with `setAlgorithmPath`. */
-  algorithmPath: string | null;
+  /** The algorithm files chosen with `setAlgorithmPath`. */
+  algorithmPaths: Record<AlgorithmUser, string | null>;
   /**
    * What a scan of the buffer reports. Assign to change it, or to throw the
    * way a scan that died does. Default: `fakeScan`.
@@ -447,8 +452,8 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
   const installed = options.algorithmFile ?? null;
   if (installed !== null) algorithmFiles.add(installed);
 
-  function algorithmStatus(): AlgorithmFile {
-    const configured = fake.algorithmPath;
+  function algorithmStatus(user: AlgorithmUser): AlgorithmFile {
+    const configured = fake.algorithmPaths[user];
     if (configured !== null) {
       return {
         configured,
@@ -460,12 +465,13 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
   }
 
   /**
-   * A T76 loads a bitstream from the algorithm file before anything else,
-   * and stops there without one. The lines are minipro's.
+   * A T56 or T76 loads a bitstream from its algorithm file before anything
+   * else, and stops there without one. The lines are minipro's.
    */
   function loadAlgorithm(programmer: DeviceInfo, opts: OperationOptions) {
-    if (programmer.programmer !== "T76") return;
-    const status = algorithmStatus();
+    const user = algorithmUser(programmerFromModel(programmer.programmer));
+    if (!user) return;
+    const status = algorithmStatus(user);
     if (status.found !== null) return;
     const lines =
       status.configured !== null
@@ -687,17 +693,17 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
     failBackup(error) {
       backupFailure = error;
     },
-    algorithmPath: null,
+    algorithmPaths: { t56: null, t76: null },
 
-    async algorithmFile() {
-      fake.calls.push({ command: "algorithmFile" });
-      return algorithmStatus();
+    async algorithmFile(programmer) {
+      fake.calls.push({ command: "algorithmFile", programmer });
+      return algorithmStatus(programmer);
     },
 
-    async setAlgorithmPath(path) {
-      fake.calls.push({ command: "setAlgorithmPath", path: path ?? undefined });
-      fake.algorithmPath = path === null || path === "" ? null : path;
-      return algorithmStatus();
+    async setAlgorithmPath(programmer, path) {
+      fake.calls.push({ command: "setAlgorithmPath", programmer, path: path ?? undefined });
+      fake.algorithmPaths[programmer] = path === null || path === "" ? null : path;
+      return algorithmStatus(programmer);
     },
 
     // Not in `calls`: it's part of every detect.

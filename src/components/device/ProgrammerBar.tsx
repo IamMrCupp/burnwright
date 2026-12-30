@@ -8,8 +8,10 @@ import {
 import { attachedLabel, type ProgrammerState } from "../../lib/device/state";
 import { DeviceNotices, ProgrammerDiagnosis } from "../detect";
 
-const ALGORITHM_HINT =
-  "Your own copy of XGecu's algorithm.xml. burnwright reads it where it is and doesn't ship, download or copy it.";
+/** What the file is, for the programmer minipro calls `model`. */
+function algorithmHint(model: string): string {
+  return `Your own copy of XGecu's algorithm.xml, made for the ${model}: the T56 and the T76 each need their own. burnwright reads it where it is and doesn't ship, download or copy it.`;
+}
 
 export interface ProgrammerBarProps {
   programmer: ProgrammerState;
@@ -176,7 +178,7 @@ export const ProgrammerBar = memo(function ProgrammerBar({
           <div className="programmer-algorithms-actions">
             <button
               type="button"
-              title={ALGORITHM_HINT}
+              title={algorithmHint(device.programmer)}
               onClick={onChooseAlgorithms}
               disabled={busy || fileBusy}
             >
@@ -188,7 +190,7 @@ export const ProgrammerBar = memo(function ProgrammerBar({
               </button>
             )}
           </div>
-          <p className="hint hint-extra">{ALGORITHM_HINT}</p>
+          <p className="hint hint-extra">{algorithmHint(device.programmer)}</p>
         </div>
       )}
       {status === "none" && programmer.diagnosis && (

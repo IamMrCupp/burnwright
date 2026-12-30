@@ -15,20 +15,33 @@ describe("settingsStore", () => {
   it("remembers the algorithm file's path, and nothing when there is none", () => {
     const storage = memoryStorage();
     const settings = settingsStore(storage);
-    expect(settings.loadAlgorithmPath()).toBeNull();
-    settings.saveAlgorithmPath("/home/me/xgecu/algorithm.xml");
-    expect(settingsStore(storage).loadAlgorithmPath()).toBe("/home/me/xgecu/algorithm.xml");
+    expect(settings.loadAlgorithmPath("t76")).toBeNull();
+    settings.saveAlgorithmPath("t76", "/home/me/xgecu/algorithm.xml");
+    expect(settingsStore(storage).loadAlgorithmPath("t76")).toBe("/home/me/xgecu/algorithm.xml");
     // Only the path is kept.
     expect([...storage.stored.values()]).toEqual(["/home/me/xgecu/algorithm.xml"]);
-    settings.saveAlgorithmPath(null);
-    expect(settings.loadAlgorithmPath()).toBeNull();
+    settings.saveAlgorithmPath("t76", null);
+    expect(settings.loadAlgorithmPath("t76")).toBeNull();
     expect(storage.stored.size).toBe(0);
+  });
+
+  it("keeps one algorithm file for the T56 and one for the T76", () => {
+    const storage = memoryStorage();
+    // What a burnwright from before the T56 had one left behind: the T76's.
+    storage.setItem("burnwright.algorithmPath", "/t76.xml");
+    const settings = settingsStore(storage);
+    expect(settings.loadAlgorithmPath("t76")).toBe("/t76.xml");
+    expect(settings.loadAlgorithmPath("t56")).toBeNull();
+    settings.saveAlgorithmPath("t56", "/t56.xml");
+    settings.saveAlgorithmPath("t76", null);
+    expect(settings.loadAlgorithmPath("t56")).toBe("/t56.xml");
+    expect(settings.loadAlgorithmPath("t76")).toBeNull();
   });
 
   it("treats a blank value as no setting", () => {
     const storage = memoryStorage();
     storage.setItem("burnwright.algorithmPath", "  ");
-    expect(settingsStore(storage).loadAlgorithmPath()).toBeNull();
+    expect(settingsStore(storage).loadAlgorithmPath("t76")).toBeNull();
   });
 
   it("carries on when the storage throws", () => {
@@ -44,9 +57,9 @@ describe("settingsStore", () => {
       },
     };
     const settings = settingsStore(broken);
-    expect(settings.loadAlgorithmPath()).toBeNull();
-    expect(() => settings.saveAlgorithmPath("/x")).not.toThrow();
-    expect(() => settings.saveAlgorithmPath(null)).not.toThrow();
+    expect(settings.loadAlgorithmPath("t76")).toBeNull();
+    expect(() => settings.saveAlgorithmPath("t76", "/x")).not.toThrow();
+    expect(() => settings.saveAlgorithmPath("t76", null)).not.toThrow();
     expect(settings.loadLastChip("t48")).toBeNull();
     expect(() => settings.saveLastChip("t48", { name: "X", package: null })).not.toThrow();
     expect(settings.loadLastBuffer()).toBeNull();

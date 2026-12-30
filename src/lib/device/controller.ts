@@ -20,7 +20,7 @@
 //   replaced or closed away without asking.
 // - The window doesn't close under a running operation: the operation is
 //   stopped first, and a write or erase asks before that.
-// - The T76's algorithm file is the user's own: the screen only ever holds
+// - A T56's or T76's algorithm file is the user's own: the screen only ever holds
 //   its path, and hands that to the engine.
 // - A scan of the buffer touches no chip, so it runs beside an operation.
 //   Its report is of the bytes it was given: a new buffer drops it, and an
@@ -28,11 +28,13 @@
 // - Saving part of the buffer is a file of its own: the buffer's file and
 //   its unsaved mark stay as they were.
 import {
+  ALGORITHM_USERS,
   errorMessage,
   isEngineError,
   isNoProgrammer,
   mutatesDevice,
   PROGRAMMERS,
+  type AlgorithmUser,
   type BackupChoice,
   type ChipEntry,
   type EngineApi,
@@ -67,10 +69,10 @@ import {
   autoAvailability,
   autoSummary,
   bufferSizeCheck,
+  detectedAlgorithmUser,
   initialState,
   lookupKey,
   mutatingOp,
-  needsAlgorithmFile,
   NO_OVERRIDES,
   OP_LABELS,
   operationAvailability,
@@ -121,8 +123,8 @@ export interface FileDialogs {
    * raw bytes.
    */
   save(suggested: string, what?: "region"): Promise<string | null>;
-  /** Pick the user's own `algorithm.xml` for a T76. */
-  openAlgorithms(): Promise<string | null>;
+  /** Pick the user's own `algorithm.xml` for `programmer`. */
+  openAlgorithms(programmer: AlgorithmUser): Promise<string | null>;
 }
 
 export interface DeviceDeps {
@@ -160,10 +162,10 @@ export class DeviceController {
   private readonly recent: RecentStore | undefined;
   private readonly settings: SettingsStore | undefined;
   private readonly closeWindow: () => void;
-  /** Settles once the remembered algorithm file has been handed to the engine. */
+  /** Settles once the remembered algorithm files have been handed to the engine. */
   private readonly restored: Promise<void>;
-  /** The remembered algorithm file the engine hasn't taken yet. */
-  private unrestored: string | null = null;
+  /** The remembered algorithm files the engine hasn't taken yet. */
+  private readonly unrestored = new Map<AlgorithmUser, string>();
   /** The programmer the user picked, by USB id. It may not be plugged in. */
   private programmerPick: string | null;
   /** Counts the user's picks, clears and Auto runs: a restore that sees it move steps aside. */
@@ -199,7 +201,7 @@ export class DeviceController {
       deps.settings?.loadSpiSpeed() ?? undefined,
     );
     this.programmerPick = deps.settings?.loadProgrammerPick() ?? null;
-    this.restored = this.restoreAlgorithmFile();
+    this.restored = this.restoreAlgorithmFiles();
     this.bufferRestored = this.restoreBuffer();
   }
 
@@ -240,16 +242,16 @@ export class DeviceController {
     this.dispatch({ type: "detect_started" });
     this.dispatch({ type: "logged", kind: "heading", text: "Detect programmer" });
     // No operation can start before a detect, so this is where the engine
-    // is sure to have the remembered algorithm file, or to have been asked
-    // again if it didn't take it the first time.
+    // is sure to have the remembered algorithm files, or to have been asked
+    // again if it didn't take one the first time.
     await this.restored;
-    if (this.unrestored !== null) await this.applyRemembered(this.unrestored);
+    for (const [user, path] of [...this.unrestored]) await this.applyRemembered(user, path);
     const usb = await this.listProgrammers();
     try {
       const device = await this.engine.detect(usb, { onProgress: this.onProgress });
       this.dispatch({ type: "detect_found", device });
       // The file can come and go between detects; look again each time.
-      if (needsAlgorithmFile(this.state)) await this.refreshAlgorithms();
+      await this.refreshAlgorithms();
       await this.restoreChip();
     } catch (err) {
       if (isNoProgrammer(err)) {
@@ -343,47 +345,59 @@ export class DeviceController {
 
   // --- algorithm file --------------------------------------------------
 
-  /** Hand the engine the algorithm file remembered from the last run. */
-  private async restoreAlgorithmFile(): Promise<void> {
-    const path = this.settings?.loadAlgorithmPath() ?? null;
-    pathMasker.remember(path);
-    if (path !== null) await this.applyRemembered(path);
+  /** Hand the engine the algorithm files remembered from the last run. */
+  private async restoreAlgorithmFiles(): Promise<void> {
+    for (const user of ALGORITHM_USERS) {
+      const path = this.settings?.loadAlgorithmPath(user) ?? null;
+      pathMasker.remember(path);
+      if (path !== null) await this.applyRemembered(user, path);
+    }
   }
 
   /**
    * Hand the engine a remembered algorithm file. When that fails the engine
-   * has no file, and a T76 operation would run without the one the user
-   * chose: so it's said, in the log and in the Programmer panel, and tried
+   * has no file, and an operation on `user` would run without the one the
+   * user chose: so it's said, in the log and in the Programmer panel, and tried
    * again at the next detect.
    */
-  private async applyRemembered(path: string): Promise<void> {
+  private async applyRemembered(user: AlgorithmUser, path: string): Promise<void> {
     try {
-      const algorithms = await this.engine.setAlgorithmPath(path);
-      this.unrestored = null;
-      this.dispatch({ type: "algorithms_restore", error: null });
-      this.dispatch({ type: "algorithms_checked", algorithms });
+      const algorithms = await this.engine.setAlgorithmPath(user, path);
+      this.unrestored.delete(user);
+      this.dispatch({ type: "algorithms_restore", programmer: user, error: null });
+      this.dispatch({ type: "algorithms_checked", programmer: user, algorithms });
     } catch (err) {
-      const again = this.unrestored === path;
-      this.unrestored = path;
-      const error = `burnwright couldn't apply the algorithm file remembered from last time (${path}): ${plainMessage(err)}. Until it's chosen again, minipro looks for algorithm.xml in its own places.`;
-      this.dispatch({ type: "algorithms_restore", error });
+      const again = this.unrestored.get(user) === path;
+      this.unrestored.set(user, path);
+      const error = `burnwright couldn't apply the ${user.toUpperCase()}'s algorithm file remembered from last time (${path}): ${plainMessage(err)}. Until it's chosen again, minipro looks for algorithm.xml in its own places.`;
+      this.dispatch({ type: "algorithms_restore", programmer: user, error });
       // Once in the log is enough; the panel keeps saying it.
       if (!again) this.dispatch({ type: "logged", kind: "error", text: error });
     }
   }
 
-  /** Ask the engine whether minipro will find an algorithm file. */
+  /**
+   * Ask the engine whether minipro will find an algorithm file for the
+   * detected programmer, if it's one that takes one.
+   */
   private async refreshAlgorithms(): Promise<void> {
-    const algorithms = await this.engine.algorithmFile().catch(() => null);
-    this.dispatch({ type: "algorithms_checked", algorithms });
+    const programmer = detectedAlgorithmUser(this.state);
+    if (!programmer) return;
+    const algorithms = await this.engine.algorithmFile(programmer).catch(() => null);
+    this.dispatch({ type: "algorithms_checked", programmer, algorithms });
   }
 
   /**
-   * Pick the user's own `algorithm.xml` for a T76. burnwright keeps the
-   * path and nothing else: minipro reads the file where it is.
+   * Pick the user's own `algorithm.xml` for the detected T56 or T76.
+   * burnwright keeps the path and nothing else: minipro reads the file where
+   * it is.
    */
   chooseAlgorithmFile = async (): Promise<void> => {
     if (this.state.running || this.state.fileBusy) return;
+    // Settled now: a detect may find another programmer while the panel is
+    // up, and the file is for the one it was opened for.
+    const user = detectedAlgorithmUser(this.state);
+    if (!user) return;
     // Like Open and Save: nothing starts, and no other panel opens, from
     // the moment this one does until the engine has the new path. An
     // operation started in between would run with the old file while the
@@ -392,7 +406,7 @@ export class DeviceController {
     try {
       let path: string | null;
       try {
-        path = await this.dialogs.openAlgorithms();
+        path = await this.dialogs.openAlgorithms(user);
         pathMasker.remember(path);
       } catch (err) {
         this.dispatch({
@@ -403,11 +417,11 @@ export class DeviceController {
         return;
       }
       if (!path) return;
-      if (await this.setAlgorithmFile(path)) {
+      if (await this.setAlgorithmFile(user, path)) {
         this.dispatch({
           type: "logged",
           kind: "note",
-          text: `Algorithm file set to ${path}. T76 operations pass it to minipro.`,
+          text: `Algorithm file set to ${path}. ${user.toUpperCase()} operations pass it to minipro.`,
         });
       }
     } finally {
@@ -418,23 +432,25 @@ export class DeviceController {
   /** Go back to wherever minipro looks for the file on its own. */
   clearAlgorithmFile = async (): Promise<void> => {
     if (this.state.running || this.state.fileBusy) return;
-    if (await this.setAlgorithmFile(null)) {
+    const user = detectedAlgorithmUser(this.state);
+    if (!user) return;
+    if (await this.setAlgorithmFile(user, null)) {
       this.dispatch({
         type: "logged",
         kind: "note",
-        text: "Algorithm file choice cleared. minipro looks for algorithm.xml in its own places.",
+        text: `Algorithm file choice for the ${user.toUpperCase()} cleared. minipro looks for algorithm.xml in its own places.`,
       });
     }
   };
 
-  private async setAlgorithmFile(path: string | null): Promise<boolean> {
+  private async setAlgorithmFile(user: AlgorithmUser, path: string | null): Promise<boolean> {
     try {
-      const algorithms = await this.engine.setAlgorithmPath(path);
-      this.settings?.saveAlgorithmPath(path);
+      const algorithms = await this.engine.setAlgorithmPath(user, path);
+      this.settings?.saveAlgorithmPath(user, path);
       // A fresh choice replaces whatever couldn't be restored.
-      this.unrestored = null;
-      this.dispatch({ type: "algorithms_restore", error: null });
-      this.dispatch({ type: "algorithms_checked", algorithms });
+      this.unrestored.delete(user);
+      this.dispatch({ type: "algorithms_restore", programmer: user, error: null });
+      this.dispatch({ type: "algorithms_checked", programmer: user, algorithms });
       return true;
     } catch (err) {
       this.dispatch({

@@ -124,22 +124,22 @@ describe("programmer bar", () => {
     );
   });
 
-  it("tells a T76 owner about the algorithm file and lets them choose their own", async () => {
+  it.each(["T56", "T76"])("tells a %s owner about the algorithm file and lets them choose their own", async (model) => {
     const { fake, dialogs } = setup({
       programmer: {
-        programmer: "T76",
+        programmer: model,
         firmware: "00.1.17",
         chip: null,
         firmware_status: null,
         firmware_expected: null,
-        support_warning: "T76 support is experimental!",
+        support_warning: null,
       },
       algorithmFiles: ["/home/me/xgecu/algorithm.xml"],
     });
     click("Detect");
     const bar = screen.getByRole("region", { name: "Programmer" });
     const alert = await within(bar).findByRole("alert");
-    expect(alert).toHaveTextContent("No algorithm file for the T76");
+    expect(alert).toHaveTextContent(`No algorithm file for the ${model}`);
     expect(alert).toHaveTextContent("XGecu's algorithm.xml, a file from the Xgpro package");
     expect(alert).toHaveTextContent("burnwright doesn't ship or download it");
     expect(alert).toHaveTextContent("/usr/local/share/minipro/algorithm.xml");
@@ -151,13 +151,13 @@ describe("programmer bar", () => {
     expect(
       await within(bar).findByText("/home/me/xgecu/algorithm.xml (chosen here)"),
     ).toBeInTheDocument();
-    expect(fake.algorithmPath).toBe("/home/me/xgecu/algorithm.xml");
+    expect(fake.algorithmPaths[model === "T56" ? "t56" : "t76"]).toBe("/home/me/xgecu/algorithm.xml");
     // Nothing left to warn about.
     expect(within(bar).queryByRole("alert")).toBeNull();
 
     click("Clear");
     expect(await within(bar).findByText("none chosen")).toBeInTheDocument();
-    expect(within(bar).getByRole("alert")).toHaveTextContent("No algorithm file for the T76");
+    expect(within(bar).getByRole("alert")).toHaveTextContent(`No algorithm file for the ${model}`);
   });
 
   it("holds the file buttons while the algorithm file is being chosen", async () => {
@@ -235,7 +235,7 @@ describe("programmer bar", () => {
     const bar = screen.getByRole("region", { name: "Programmer" });
     const alert = await within(bar).findByRole("alert");
     expect(alert).toHaveTextContent(
-      "burnwright couldn't apply the algorithm file remembered from last time (/home/me/xgecu/algorithm.xml): the engine isn't answering.",
+      "burnwright couldn't apply the T76's algorithm file remembered from last time (/home/me/xgecu/algorithm.xml): the engine isn't answering.",
     );
     expect(alert).toHaveTextContent("Until it's chosen again");
     // The way out is right under it.

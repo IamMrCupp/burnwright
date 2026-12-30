@@ -6,7 +6,7 @@ import {
   activeProgrammer,
   autoAvailability,
   bufferSizeCheck,
-  needsAlgorithmFile,
+  detectedAlgorithmUser,
   programmerAmongSeveral,
   operationAvailability,
   selectedInfo,
@@ -134,6 +134,8 @@ export function DeviceScreen({
       })
     : null;
 
+  const algorithmsFor = detectedAlgorithmUser(state);
+
   const sidePanels = {
     programmer: (
       <ProgrammerBar
@@ -144,8 +146,8 @@ export function DeviceScreen({
         onDetect={controller.detect}
         onChoose={controller.chooseProgrammer}
         onPick={controller.pickProgrammer}
-        algorithms={needsAlgorithmFile(state) ? state.algorithms : undefined}
-        algorithmsRestoreError={state.algorithmsRestoreError}
+        algorithms={algorithmsFor ? state.algorithms[algorithmsFor] : undefined}
+        algorithmsRestoreError={algorithmsFor && state.algorithmsRestoreError[algorithmsFor]}
         fileBusy={state.fileBusy !== null}
         onChooseAlgorithms={controller.chooseAlgorithmFile}
         onClearAlgorithms={controller.clearAlgorithmFile}

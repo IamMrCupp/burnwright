@@ -47,9 +47,9 @@ const dialogs: FileDialogs = {
               { name: "Intel HEX", extensions: ["hex"] },
             ],
     }),
-  openAlgorithms: () =>
+  openAlgorithms: (programmer) =>
     open({
-      title: "Choose your algorithm.xml",
+      title: `Choose your algorithm.xml for the ${programmer.toUpperCase()}`,
       multiple: false,
       directory: false,
       filters: [

@@ -39,8 +39,8 @@ with a space in them, which are kept, and 98 that end with a space or hold a
 tab, which are left out: minipro matches names exactly and burnwright trims
 the ones it passes, so those couldn't be selected anyway.
 
-The T76 also needs XGecu's `algorithm.xml`, which burnwright never ships. See
-[The T76's algorithm file](#the-t76s-algorithm-file).
+The T56 and T76 also need XGecu's `algorithm.xml`, which burnwright never
+ships. See [The algorithm file](#the-algorithm-file).
 
 When an upstream release fixes the AVR and T48 regressions and keeps T76
 support, move `vendor/minipro` to it and drop `vendor/minipro-t76`, the
@@ -109,18 +109,18 @@ from `PATH`, the speed is left to it and the log says so. The other
 programmers 0.7.4 drives take no notice of the option, so it isn't sent for
 them.
 
-## The T76's algorithm file
+## The algorithm file
 
-The T76 is FPGA-based and holds no bitstreams. At the start of every chip
-operation minipro uploads the one the chip family needs
-(`t76_send_bitstream()` in `vendor/minipro-t76/src/t76.c`), and it reads them
-from `algorithm.xml`. XGecu ships those bitstreams inside Xgpro, so the file
+The T56 and T76 are FPGA-based and hold no bitstreams. At the start of every
+chip operation minipro uploads the one the chip family needs
+(`t56_send_bitstream()` in `vendor/minipro/src/t56.c`, `t76_send_bitstream()`
+in `vendor/minipro-t76/src/t76.c`), and it reads them from `algorithm.xml`. XGecu ships those bitstreams inside Xgpro, so the file
 is vendor data. burnwright doesn't ship it, download it or build it, and it
 isn't in the repo, a fixture or a test. The user supplies their own, built
-from the Xgpro package with upstream's `dump-alg-minipro.bash`.
+from the Xgpro package with upstream's `dump-alg-minipro.bash`. The T56 and
+the T76 have a file each; [below](#one-file-each) is why.
 
-Where the T76 build looks (`get_database_file()` in
-`vendor/minipro-t76/src/database.c`):
+Where both builds look (`get_database_file()` in their `src/database.c`):
 
 1. The file given with `--algorithms <file>`, and nowhere else. If it isn't
    there, that's the error — minipro doesn't fall back.
@@ -134,11 +134,11 @@ Where the T76 build looks (`get_database_file()` in
 What burnwright does with that:
 
 - **The setting.** "Choose file…" under Algorithm file in the Programmer
-  panel (shown once a T76 is detected) stores the path. Every T76 chip
-  operation then runs with `--algorithms <that file>`
+  panel (shown once a T56 or T76 is detected) stores the path for that
+  model. Every chip operation on it then runs with `--algorithms <that file>`
   (`MiniproRoutes::for_operation` in `crates/engine/src/route.rs`). Chip
   list and chip info queries don't get it, and neither does any other
-  programmer. The Rust side holds the path for the session; the frontend
+  programmer, the ones that share the stable build with the T56 included. The Rust side holds the path for the session; the frontend
   keeps it in the webview's local storage and hands it back at startup.
   Only the path is stored. The file stays where it is. If handing the path
   back fails at startup, burnwright says so in the Programmer panel and the
@@ -156,7 +156,7 @@ What burnwright does with that:
   case is "An error occurred while sending bitstream.", which it also prints
   for a real USB failure, so burnwright goes by the lines above it
   (`crates/engine/src/algorithms.rs`).
-- **The notice.** After a detect finds a T76, burnwright checks the same
+- **The notice.** After a detect finds a T56 or T76, burnwright checks the same
   places minipro would and warns in the Programmer panel if no file is
   there. For a minipro you set yourself it can't know the compiled-in share
   directory, so it stays quiet unless a file is chosen or `MINIPRO_HOME` is
@@ -166,17 +166,31 @@ The bitstreams are tied to the programmer's firmware. Upstream's `t76.md`
 pairs Xgpro T76 V13.19 with firmware 00.1.17, and says a mismatch shows up as
 a bad or empty chip ID.
 
+### One file each
+
+Each minipro build comes with its own version of the script:
+
+| Script from | Xgpro packages | Sections in the file |
+|---|---|---|
+| 0.7.4, for the T56 | 12.78 | `algorithms_T56` |
+| the T76 build | 13.04 and T76 13.19 | `algorithms_T56`, then `algorithms_T76` |
+
+0.7.4 looks for `algorithms_t56`, but it ignores case, so its own script's
+file works. It doesn't look at where a section ends (`algo_callback()` in
+`vendor/minipro/src/database.c`): given the T76 script's file, a name that
+isn't in the T56 section is taken from the T76 one, and the T56 would get a
+T76 bitstream. So burnwright never passes one model's file for the other. Both
+builds do share a default place, and a file there is used for both.
+
+That was checked by running 0.7.4's parser on made-up files. No T56 has been
+tried.
+
 The fixtures for this (`crates/engine/fixtures/minipro/t76_algorithm_*.stderr`)
 were captured from a real T76 with `capture-t76-algorithm.sh`. Each run is a
 chip ID read of an SPI flash part, which has no adapter step, so it fails
 before minipro touches the socket. None of them involves an XGecu file:
 the "unusable" one hands minipro its own `logicic.xml`.
-
-The T56 loads bitstreams from `algorithm.xml` too, under the stable build,
-from the same default places. burnwright recognises the same failure there
-but has no setting for it yet: 0.7.4 reads a different layout of the file
-(`algorithms_t56` where the T76 build has `algorithms_T56` and
-`algorithms_T76`), and nobody has tried a T56 here.
+There are none from a T56. 0.7.4 prints the same lines from the same code.
 
 ## Where things land
 

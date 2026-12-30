@@ -1,16 +1,21 @@
-//! `algorithm.xml`: the FPGA bitstreams the T76 needs before it can work on
-//! a chip.
+//! `algorithm.xml`: the FPGA bitstreams a T56 or T76 needs before it can work
+//! on a chip.
 //!
-//! The T76 keeps no bitstreams of its own. minipro loads the one a chip
-//! family needs from `algorithm.xml` at the start of every chip operation
-//! (`t76_send_bitstream()` in `vendor/minipro-t76/src/t76.c`). XGecu ships
+//! Neither keeps bitstreams of its own. minipro loads the one a chip family
+//! needs from `algorithm.xml` at the start of every chip operation
+//! (`t56_send_bitstream()` in `vendor/minipro/src/t56.c`,
+//! `t76_send_bitstream()` in `vendor/minipro-t76/src/t76.c`). XGecu ships
 //! those bitstreams inside its Xgpro package, so the file is vendor data:
 //! burnwright never ships it, never downloads it, and it is in no fixture
-//! here. The user brings their own copy. (The T56 works the same way under
-//! minipro 0.7.4; only the T76 is wired up here.)
+//! here. The user brings their own copy.
 //!
-//! Where minipro's T76 build looks, from `get_database_file()` in
-//! `vendor/minipro-t76/src/database.c`:
+//! The two models have a file each ([`AlgorithmPaths`]). The bitstreams go
+//! with a firmware version, and the two minipro builds are written for
+//! different Xgpro releases, so the right file for one is rarely the right
+//! one for the other.
+//!
+//! Where both minipro builds look, from `get_database_file()` in their
+//! `src/database.c`:
 //!
 //! 1. The file named by `--algorithms <file>`, and nowhere else. A file that
 //!    isn't there is an error, not a reason to look further.
@@ -31,6 +36,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::route::MiniproBuild;
+
 /// The name minipro looks for when no file is given with `--algorithms`.
 pub const ALGORITHM_FILE: &str = "algorithm.xml";
 
@@ -47,7 +54,62 @@ pub const SIDECAR_SHARE_DIR: &str = "/usr/local/share/minipro";
 /// `--algorithms` that it could open. Not an error.
 const OVERRIDE_NOTICE: &str = "Using overridden database file";
 
-/// Where the T76's algorithm file stands, without running minipro.
+/// The programmers that take their bitstreams from `algorithm.xml`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlgorithmUser {
+    T56,
+    T76,
+}
+
+impl AlgorithmUser {
+    /// The one `model` is, going by the name minipro prints (`"T56"`), or
+    /// `None` for a programmer that carries its bitstreams itself.
+    pub fn for_programmer(model: &str) -> Option<Self> {
+        match model.trim().to_ascii_lowercase().as_str() {
+            "t56" => Some(Self::T56),
+            "t76" => Some(Self::T76),
+            _ => None,
+        }
+    }
+
+    /// The minipro build that drives it.
+    pub fn build(self) -> MiniproBuild {
+        match self {
+            Self::T56 => MiniproBuild::Stable,
+            Self::T76 => MiniproBuild::T76,
+        }
+    }
+}
+
+/// The file the user chose for each programmer that takes one. `None` leaves
+/// minipro to its own search.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AlgorithmPaths {
+    t56: Option<PathBuf>,
+    t76: Option<PathBuf>,
+}
+
+impl AlgorithmPaths {
+    /// The file chosen for `user`, if any.
+    pub fn get(&self, user: AlgorithmUser) -> Option<&Path> {
+        match user {
+            AlgorithmUser::T56 => self.t56.as_deref(),
+            AlgorithmUser::T76 => self.t76.as_deref(),
+        }
+    }
+
+    /// Set (or, with `None` or an empty path, clear) the file for `user`.
+    pub fn set(&mut self, user: AlgorithmUser, file: Option<PathBuf>) {
+        let file = file.filter(|p| !p.as_os_str().is_empty());
+        match user {
+            AlgorithmUser::T56 => self.t56 = file,
+            AlgorithmUser::T76 => self.t76 = file,
+        }
+    }
+}
+
+/// Where one programmer's algorithm file stands, without running minipro.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AlgorithmFile {
     /// The file chosen in the app, passed to minipro as `--algorithms`.
@@ -153,7 +215,7 @@ impl AlgorithmSearch {
     }
 }
 
-/// The share directory of the minipro that will drive a T76, when burnwright
+/// The share directory of the minipro that will do the work, when burnwright
 /// can know it: `%ProgramData%\minipro` on Windows, where it isn't compiled
 /// in, and [`SIDECAR_SHARE_DIR`] for a build burnwright bundles (`bundled`).
 /// A minipro from `PATH` or a path setting was built with a prefix of its own.
@@ -258,6 +320,39 @@ mod tests {
 
     fn lines(text: &str) -> Vec<String> {
         text.lines().map(String::from).collect()
+    }
+
+    #[test]
+    fn the_t56_and_the_t76_are_the_ones_that_take_a_file() {
+        let user = AlgorithmUser::for_programmer;
+        assert_eq!(user("T56"), Some(AlgorithmUser::T56));
+        assert_eq!(user(" t76 "), Some(AlgorithmUser::T76));
+        for model in ["T48", "TL866II+", "TL866A", "T566", ""] {
+            assert_eq!(user(model), None, "{model}");
+        }
+        // Each on the build that drives it.
+        for model in ["T56", "T76"] {
+            assert_eq!(
+                user(model).unwrap().build(),
+                MiniproBuild::for_programmer(model)
+            );
+        }
+        // The frontend's names for them.
+        assert_eq!(serde_json::json!(AlgorithmUser::T56), "t56");
+        assert_eq!(serde_json::json!(AlgorithmUser::T76), "t76");
+    }
+
+    #[test]
+    fn each_programmer_has_a_file_of_its_own() {
+        let mut paths = AlgorithmPaths::default();
+        paths.set(AlgorithmUser::T56, Some("/t56.xml".into()));
+        assert_eq!(paths.get(AlgorithmUser::T56), Some(Path::new("/t56.xml")));
+        assert_eq!(paths.get(AlgorithmUser::T76), None);
+        paths.set(AlgorithmUser::T76, Some("/t76.xml".into()));
+        // An empty setting is no setting, and clears only its own.
+        paths.set(AlgorithmUser::T56, Some(PathBuf::new()));
+        assert_eq!(paths.get(AlgorithmUser::T56), None);
+        assert_eq!(paths.get(AlgorithmUser::T76), Some(Path::new("/t76.xml")));
     }
 
     #[test]

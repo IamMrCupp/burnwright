@@ -515,10 +515,10 @@ describe("algorithm file", () => {
 
   it("looks for a T76's algorithm file at detect, and for no other programmer's", async () => {
     const { controller, state, commands } = setup(t76());
-    expect(state().algorithms).toBeNull();
+    expect(state().algorithms.t76).toBeNull();
     await controller.detect();
     expect(commands()).toEqual(["detect", "algorithmFile"]);
-    expect(state().algorithms).toEqual({
+    expect(state().algorithms.t76).toEqual({
       configured: null,
       found: null,
       default_path: DEFAULT_ALGORITHMS,
@@ -527,7 +527,7 @@ describe("algorithm file", () => {
     const t48 = setup();
     await t48.controller.detect();
     expect(t48.commands()).toEqual(["detect"]);
-    expect(t48.state().algorithms).toBeNull();
+    expect(t48.state().algorithms.t76).toBeNull();
   });
 
   it("never asks a T76 for a pin check: its minipro fails every pin", async () => {
@@ -599,8 +599,8 @@ describe("algorithm file", () => {
     await ready("FLASH32@SOIC8");
     dialogs.openAlgorithms.mockResolvedValue(MY_ALGORITHMS);
     await controller.chooseAlgorithmFile();
-    expect(fake.algorithmPath).toBe(MY_ALGORITHMS);
-    expect(state().algorithms).toEqual({
+    expect(fake.algorithmPaths.t76).toBe(MY_ALGORITHMS);
+    expect(state().algorithms.t76).toEqual({
       configured: MY_ALGORITHMS,
       found: MY_ALGORITHMS,
       default_path: DEFAULT_ALGORITHMS,
@@ -617,27 +617,27 @@ describe("algorithm file", () => {
     const { controller, state, fake, commands } = setup(t76());
     await controller.detect();
     await controller.chooseAlgorithmFile();
-    expect(fake.algorithmPath).toBeNull();
+    expect(fake.algorithmPaths.t76).toBeNull();
     expect(commands()).not.toContain("setAlgorithmPath");
-    expect(state().algorithms?.configured).toBeNull();
+    expect(state().algorithms.t76?.configured).toBeNull();
   });
 
   it("hands the remembered file back to the engine before the first detect", async () => {
     const storage = memoryStorage();
-    settingsStore(storage).saveAlgorithmPath(MY_ALGORITHMS);
+    settingsStore(storage).saveAlgorithmPath("t76", MY_ALGORITHMS);
     const { controller, state, fake, commands } = setup(t76(), settingsStore(storage));
     await controller.detect();
     expect(commands()).toEqual(["setAlgorithmPath", "detect", "algorithmFile"]);
-    expect(fake.algorithmPath).toBe(MY_ALGORITHMS);
-    expect(state().algorithms?.found).toBe(MY_ALGORITHMS);
+    expect(fake.algorithmPaths.t76).toBe(MY_ALGORITHMS);
+    expect(state().algorithms.t76?.found).toBe(MY_ALGORITHMS);
   });
 
   it("names a chosen file that has gone missing", async () => {
     const storage = memoryStorage();
-    settingsStore(storage).saveAlgorithmPath("/gone/algorithm.xml");
+    settingsStore(storage).saveAlgorithmPath("t76", "/gone/algorithm.xml");
     const { controller, state, ready, idle } = setup(t76(), settingsStore(storage));
     await ready("FLASH32@SOIC8");
-    expect(state().algorithms).toEqual({
+    expect(state().algorithms.t76).toEqual({
       configured: "/gone/algorithm.xml",
       found: null,
       default_path: DEFAULT_ALGORITHMS,
@@ -680,7 +680,7 @@ describe("algorithm file", () => {
     pick(MY_ALGORITHMS);
     await choosing;
     expect(state().fileBusy).toBeNull();
-    expect(fake.algorithmPath).toBe(MY_ALGORITHMS);
+    expect(fake.algorithmPaths.t76).toBe(MY_ALGORITHMS);
     expect(operationAvailability(state(), "check").enabled).toBe(true);
   });
 
@@ -717,12 +717,12 @@ describe("algorithm file", () => {
 
   it("says so when the remembered file can't be handed back, and tries again at the next detect", async () => {
     const storage = memoryStorage();
-    settingsStore(storage).saveAlgorithmPath(MY_ALGORITHMS);
+    settingsStore(storage).saveAlgorithmPath("t76", MY_ALGORITHMS);
     const fake = createFakeEngine({ chips: CHIPS, ...t76() });
     const real = fake.setAlgorithmPath;
     let failures = 2;
-    fake.setAlgorithmPath = (path) =>
-      failures-- > 0 ? Promise.reject(new Error("the engine isn't answering")) : real(path);
+    fake.setAlgorithmPath = (programmer, path) =>
+      failures-- > 0 ? Promise.reject(new Error("the engine isn't answering")) : real(programmer, path);
     const dialogs = {
       open: vi.fn<() => Promise<string | null>>().mockResolvedValue(null),
       save: vi.fn<(suggested: string) => Promise<string | null>>().mockResolvedValue(null),
@@ -735,11 +735,11 @@ describe("algorithm file", () => {
     });
     const state = () => controller.getState();
     const said =
-      `burnwright couldn't apply the algorithm file remembered from last time (${MY_ALGORITHMS}): the engine isn't answering. Until it's chosen again, minipro looks for algorithm.xml in its own places.`;
+      `burnwright couldn't apply the T76's algorithm file remembered from last time (${MY_ALGORITHMS}): the engine isn't answering. Until it's chosen again, minipro looks for algorithm.xml in its own places.`;
 
     // Startup: the engine didn't take it, and that's on screen and in the log.
-    await soon(() => expect(state().algorithmsRestoreError).toBe(said));
-    expect(fake.algorithmPath).toBeNull();
+    await soon(() => expect(state().algorithmsRestoreError.t76).toBe(said));
+    expect(fake.algorithmPaths.t76).toBeNull();
     expect(logText(state().log)).toContain(said);
     // The choice is still remembered.
     expect(storage.stored.get("burnwright.algorithmPath")).toBe(MY_ALGORITHMS);
@@ -747,24 +747,24 @@ describe("algorithm file", () => {
     // A detect asks again. Still failing: the panel keeps saying it, the
     // log doesn't repeat itself.
     await controller.detect();
-    expect(state().algorithmsRestoreError).toBe(said);
+    expect(state().algorithmsRestoreError.t76).toBe(said);
     expect(logText(state().log).split(said)).toHaveLength(2);
 
     // The next detect gets through.
     await controller.detect();
-    expect(state().algorithmsRestoreError).toBeNull();
-    expect(fake.algorithmPath).toBe(MY_ALGORITHMS);
-    expect(state().algorithms?.found).toBe(MY_ALGORITHMS);
+    expect(state().algorithmsRestoreError.t76).toBeNull();
+    expect(fake.algorithmPaths.t76).toBe(MY_ALGORITHMS);
+    expect(state().algorithms.t76?.found).toBe(MY_ALGORITHMS);
   });
 
   it("drops a failed restore once a file is chosen by hand", async () => {
     const storage = memoryStorage();
-    settingsStore(storage).saveAlgorithmPath("/old/algorithm.xml");
+    settingsStore(storage).saveAlgorithmPath("t76", "/old/algorithm.xml");
     const fake = createFakeEngine({ chips: CHIPS, ...t76() });
     const real = fake.setAlgorithmPath;
-    let failures = 1;
-    fake.setAlgorithmPath = (path) =>
-      failures-- > 0 ? Promise.reject(new Error("ipc down")) : real(path);
+    let failures = 2;
+    fake.setAlgorithmPath = (programmer, path) =>
+      failures-- > 0 ? Promise.reject(new Error("ipc down")) : real(programmer, path);
     const dialogs = {
       open: vi.fn<() => Promise<string | null>>().mockResolvedValue(null),
       save: vi.fn<(suggested: string) => Promise<string | null>>().mockResolvedValue(null),
@@ -776,31 +776,84 @@ describe("algorithm file", () => {
       settings: settingsStore(storage),
     });
     const state = () => controller.getState();
-    await soon(() => expect(state().algorithmsRestoreError).not.toBeNull());
+    await controller.detect();
+    expect(state().algorithmsRestoreError.t76).not.toBeNull();
 
     await controller.chooseAlgorithmFile();
-    expect(state().algorithmsRestoreError).toBeNull();
-    expect(fake.algorithmPath).toBe(MY_ALGORITHMS);
+    expect(state().algorithmsRestoreError.t76).toBeNull();
+    expect(fake.algorithmPaths.t76).toBe(MY_ALGORITHMS);
     // The old path isn't tried again behind the user's back.
     await controller.detect();
-    expect(fake.algorithmPath).toBe(MY_ALGORITHMS);
+    expect(fake.algorithmPaths.t76).toBe(MY_ALGORITHMS);
     expect(storage.stored.get("burnwright.algorithmPath")).toBe(MY_ALGORITHMS);
+  });
+
+  it("keeps the T56's file and the T76's apart", async () => {
+    const T56_FILE = "/home/me/xgecu/t56.xml";
+    const T76_FILE = "/home/me/xgecu/t76.xml";
+    const storage = memoryStorage();
+    const both = t76({ algorithmFiles: [T56_FILE, T76_FILE] });
+    const { controller, state, fake, dialogs, ready, idle } = setup(both, settingsStore(storage));
+    const T76 = fake.programmer!;
+    const T56 = { ...T76, programmer: "T56" };
+
+    await ready("FLASH32@SOIC8");
+    dialogs.openAlgorithms.mockResolvedValue(T76_FILE);
+    await controller.chooseAlgorithmFile();
+    expect(dialogs.openAlgorithms).toHaveBeenLastCalledWith("t76");
+
+    // A T56 in its place has no file, whatever the T76 was given.
+    fake.programmer = T56;
+    await ready("FLASH32@SOIC8");
+    expect(state().algorithms.t56?.configured).toBeNull();
+    controller.run("check");
+    await idle();
+    expect(state().outcome?.title).toBe("No algorithm file for the T56");
+
+    dialogs.openAlgorithms.mockResolvedValue(T56_FILE);
+    await controller.chooseAlgorithmFile();
+    expect(dialogs.openAlgorithms).toHaveBeenLastCalledWith("t56");
+    expect(logText(state().log)).toContain("T56 operations pass it to minipro.");
+    controller.run("check");
+    await idle();
+    expect(state().outcome?.title).toBe("Chip check passed");
+    expect(fake.algorithmPaths).toEqual({ t56: T56_FILE, t76: T76_FILE });
+
+    // The next run hands both back.
+    const next = setup(both, settingsStore(storage));
+    await next.controller.detect();
+    expect(next.fake.algorithmPaths).toEqual({ t56: T56_FILE, t76: T76_FILE });
+
+    // Clearing one leaves the other.
+    await controller.clearAlgorithmFile();
+    expect(fake.algorithmPaths).toEqual({ t56: null, t76: T76_FILE });
+    expect(settingsStore(storage).loadAlgorithmPath("t56")).toBeNull();
+    expect(settingsStore(storage).loadAlgorithmPath("t76")).toBe(T76_FILE);
+  });
+
+  it("has nothing to choose for a programmer that carries its own", async () => {
+    const { controller, dialogs, commands } = setup();
+    await controller.detect();
+    await controller.chooseAlgorithmFile();
+    await controller.clearAlgorithmFile();
+    expect(dialogs.openAlgorithms).not.toHaveBeenCalled();
+    expect(commands()).toEqual(["detect"]);
   });
 
   it("clears the choice and forgets it", async () => {
     const storage = memoryStorage();
-    settingsStore(storage).saveAlgorithmPath(MY_ALGORITHMS);
+    settingsStore(storage).saveAlgorithmPath("t76", MY_ALGORITHMS);
     const { controller, state, fake } = setup(t76(), settingsStore(storage));
     await controller.detect();
     await controller.clearAlgorithmFile();
-    expect(fake.algorithmPath).toBeNull();
+    expect(fake.algorithmPaths.t76).toBeNull();
     expect(storage.stored.has("burnwright.algorithmPath")).toBe(false);
-    expect(state().algorithms).toEqual({
+    expect(state().algorithms.t76).toEqual({
       configured: null,
       found: null,
       default_path: DEFAULT_ALGORITHMS,
     });
-    expect(logText(state().log)).toContain("Algorithm file choice cleared.");
+    expect(logText(state().log)).toContain("Algorithm file choice for the T76 cleared.");
   });
 
   it("doesn't change the file while an operation runs", async () => {
@@ -814,7 +867,7 @@ describe("algorithm file", () => {
     await controller.chooseAlgorithmFile();
     await controller.clearAlgorithmFile();
     expect(dialogs.openAlgorithms).not.toHaveBeenCalled();
-    expect(fake.algorithmPath).toBeNull();
+    expect(fake.algorithmPaths.t76).toBeNull();
     fake.release();
     await idle();
   });
@@ -846,7 +899,7 @@ describe("algorithm file", () => {
     });
   });
 
-  it("doesn't point a T56 at a control it doesn't have", async () => {
+  it("points a T56 at the same control as a T76", async () => {
     const { controller, state, fake, ready, idle } = setup({
       programmer: { ...T76, programmer: "T56", support_warning: null },
       socket: socketWith("FLASH32@SOIC8", ramp(32)),
@@ -860,7 +913,9 @@ describe("algorithm file", () => {
     controller.run("read");
     await idle();
     expect(state().outcome?.title).toBe("No algorithm file for the T56");
-    expect(last(state().outcome?.details ?? [])).toBe("Put your own copy at the path above.");
+    expect(last(state().outcome?.details ?? [])).toBe(
+      'Pick your own copy with "Choose file…" under Algorithm file in the Programmer panel, or put it at the path above.',
+    );
   });
 });
 

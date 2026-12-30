@@ -4,14 +4,14 @@ import "./DeviceNotices.css";
 
 export interface DeviceNoticesProps {
   device: DeviceInfo;
-  /** Where a T76's `algorithm.xml` stands, when that's known. */
+  /** Where the `algorithm.xml` of a T56 or T76 stands, when that's known. */
   algorithms?: AlgorithmFile | null;
 }
 
 /**
  * What minipro warned about when it found the programmer: firmware that's
  * out of date (worth acting on) or newer than expected, and its own note on
- * how well it supports the model. A T76 with no algorithm file is said here
+ * how well it supports the model. A T56 or T76 with no algorithm file is said here
  * too, before an operation fails for want of it. Renders nothing when
  * there's nothing to say.
  */

@@ -1,7 +1,7 @@
 // Settings kept between runs in the webview's localStorage. The Rust side
 // holds them for the session only, so the controller hands them back at
 // startup.
-import { PROGRAMMERS, type Programmer, type SpiSpeed } from "../engine";
+import { PROGRAMMERS, type AlgorithmUser, type Programmer, type SpiSpeed } from "../engine";
 import { SPI_SPEEDS, type ChipRef } from "./state";
 
 /**
@@ -24,10 +24,10 @@ export type LastBuffer =
 
 /** Where the device screen's settings are read from and written to. */
 export interface SettingsStore {
-  /** The `algorithm.xml` the user chose for a T76, if any. */
-  loadAlgorithmPath(): string | null;
+  /** The `algorithm.xml` the user chose for `programmer`, if any. */
+  loadAlgorithmPath(programmer: AlgorithmUser): string | null;
   /** Remember it; `null` forgets it. */
-  saveAlgorithmPath(path: string | null): void;
+  saveAlgorithmPath(programmer: AlgorithmUser, path: string | null): void;
   /** Which programmer the user picked when more than one was plugged in, by its USB id. */
   loadProgrammerPick(): string | null;
   saveProgrammerPick(id: string): void;
@@ -44,7 +44,11 @@ export interface SettingsStore {
   saveSpiSpeed(speed: SpiSpeed): void;
 }
 
-const ALGORITHM_KEY = "burnwright.algorithmPath";
+/** The T76's came first, and keeps the key it was stored under then. */
+const ALGORITHM_KEYS: Record<AlgorithmUser, string> = {
+  t56: "burnwright.algorithmPath.t56",
+  t76: "burnwright.algorithmPath",
+};
 const PICK_KEY = "burnwright.programmerPick";
 const CHIPS_KEY = "burnwright.lastChips";
 const BUFFER_KEY = "burnwright.lastBuffer";
@@ -114,18 +118,19 @@ export function settingsStore(
     return out;
   };
   return {
-    loadAlgorithmPath() {
+    loadAlgorithmPath(programmer) {
       try {
-        const path = storage.getItem(ALGORITHM_KEY);
+        const path = storage.getItem(ALGORITHM_KEYS[programmer]);
         return path && path.trim() !== "" ? path : null;
       } catch {
         return null;
       }
     },
-    saveAlgorithmPath(path) {
+    saveAlgorithmPath(programmer, path) {
+      const key = ALGORITHM_KEYS[programmer];
       try {
-        if (path === null) storage.removeItem(ALGORITHM_KEY);
-        else storage.setItem(ALGORITHM_KEY, path);
+        if (path === null) storage.removeItem(key);
+        else storage.setItem(key, path);
       } catch {
         // Not worth interrupting anyone for.
       }
