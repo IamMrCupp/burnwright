@@ -9,10 +9,20 @@ import {
   type BackupStep,
   type ChipCheck,
   type EngineErrorKind,
+  type FuseFamily,
+  type FuseSection,
+  type FuseSet,
 } from "../engine";
-import { isSizeMismatch, T76_PLACEMENT, regionName, type Region, type SizeCheck } from "./chip";
+import {
+  fuseHex,
+  isSizeMismatch, T76_PLACEMENT, regionName,
+  type Region,
+  type SizeCheck,
+  type Target,
+} from "./chip";
 import { fileName, formatByteCount, joinList, sentence } from "./format";
 import {
+  NO_OVERRIDES,
   OP_LABELS,
   type Confirm,
   type OpKind,
@@ -125,7 +135,7 @@ function backupDetails(backup: BackupResult): string[] {
   if (!backup) return [];
   if (backup.length === 0) return ["The chip was blank before, so there's no backup file."];
   const files = backup.map(({ path, region }) =>
-    region === "data" ? `${fileName(path)} (the EEPROM)` : fileName(path),
+    `${fileName(path)}${{ code: "", data: " (the EEPROM)", config: " (the fuses)" }[region]}`,
   );
   return [
     `What was on the chip before is in burnwright's backup folder, as ${joinList(files)}.`,
@@ -244,7 +254,7 @@ export function failureOutcome(
   err: unknown,
   overrides: Overrides,
   programmer: string | null = null,
-  region: Region = "code",
+  region: Target = "code",
 ): Outcome {
   const label = OP_LABELS[op];
   const base = { op, chip, retry: null };
@@ -448,6 +458,97 @@ export function withBackup(outcome: Outcome, backup: BackupResult): Outcome {
   return { ...outcome, details: [...outcome.details, ...backupDetails(backup)] };
 }
 
+export function fusesReadOutcome(chip: string, fuses: FuseSet): Outcome {
+  const count = fuses.fuses.length + fuses.user_id.length + fuses.lock.length;
+  return {
+    op: "read",
+    chip,
+    tone: "ok",
+    title: `Read ${regionName(chip, "fuses")}`,
+    details: [
+      count > 0 ? "They're under Fuses in the Chip panel." : "minipro lists none for this chip.",
+    ],
+    retry: null,
+  };
+}
+
+export function fusesWrittenOutcome(
+  chip: string,
+  section: FuseSection,
+  checked: boolean,
+  backup: BackupResult,
+): Outcome {
+  return {
+    op: "write",
+    chip,
+    tone: checked ? "ok" : "warning",
+    title: `Wrote ${regionName(chip, section)}`,
+    details: [
+      checked
+        ? "burnwright read them back, and they hold what was written."
+        : "This chip's lock bits can't be read back, so there's no telling whether they took.",
+      ...backupDetails(backup),
+    ],
+    retry: null,
+  };
+}
+
+/**
+ * A fuse read or write that failed. `touched` is whether the write had
+ * started. There's never a retry with a check off: a fuse written to the
+ * wrong chip can put it out of reach.
+ */
+export function fuseFailureOutcome(
+  op: "read" | "write",
+  chip: string,
+  section: FuseSection,
+  err: unknown,
+  touched: boolean,
+  programmer: string | null,
+): Outcome {
+  const name = regionName(chip, section);
+  const kind = errorKind(err);
+  if (kind === "verify_failed") {
+    return {
+      op,
+      chip,
+      tone: "error",
+      title: `${section === "lock" ? "Lock bits" : "Fuses"} didn't take`,
+      details: [
+        `${name} don't hold what was written. Read them again to see what they are now.`,
+        "If the chip is locked, its fuses can't change until it's erased.",
+      ],
+      retry: null,
+    };
+  }
+  if (touched && deviceMayBeInconsistent(err)) {
+    return {
+      op,
+      chip,
+      tone: "error",
+      title: "Write cancelled",
+      details: [`${name} may be half-written. Read them again before trusting the chip.`],
+      retry: null,
+    };
+  }
+  const outcome = failureOutcome(op, chip, err, NO_OVERRIDES, programmer, section);
+  return outcome.retry === null
+    ? outcome
+    : // The last paragraph is about carrying on without the check.
+      { ...outcome, details: outcome.details.slice(0, -1), retry: null };
+}
+
+/** What going wrong with `section` can do, for the question before a write. */
+function fuseWarning(family: FuseFamily, section: FuseSection): string {
+  if (section === "lock") {
+    return "Lock bits shut the chip: once they're set it can't be read back or changed. Usually the only way out is to erase the whole chip, and everything on it.";
+  }
+  if (family === "pic") {
+    return "Some of these bits are code protection: with those on, the chip can't be read back, and only erasing all of it turns them off. Others pick the clock and the reset pin, and the wrong ones can stop the program running.";
+  }
+  return "Fuses pick the clock, the reset pin and how the chip can be programmed. The wrong ones can stop it running, or stop an in-circuit programmer reaching it again.";
+}
+
 /** The text of a confirmation dialog. */
 export interface ConfirmCopy {
   title: string;
@@ -472,6 +573,8 @@ export interface ConfirmContext {
   programmer?: string | null;
   /** The chip has EEPROM beside its program memory. */
   eeprom?: boolean;
+  /** What kind of fuses the chip has. */
+  fuses?: FuseFamily | null;
 }
 
 /** What a write or erase does about a backup first. */
@@ -490,6 +593,11 @@ function backupParagraphs(
       kind === "write"
         ? "minipro erases the whole chip first, and that usually takes the EEPROM with it. The backup has both: write the EEPROM back afterwards if you want to keep it."
         : "That includes the EEPROM. The backup has both.",
+    );
+  }
+  if (context.fuses === "pic" && !(kind === "write" && confirm.region === "data")) {
+    paragraphs.push(
+      "Erasing resets a PIC's configuration words too, and the program may not run without them. burnwright saves them first if it can read them: look under Fuses in the Chip panel before you go on.",
     );
   }
   return paragraphs;
@@ -605,13 +713,35 @@ export function confirmCopy(confirm: Confirm, context: ConfirmContext): ConfirmC
         confirm: "Verify what both have",
         cancel: "Don't verify",
       };
+    case "fuses": {
+      const { chip, family, section, from, values } = confirm;
+      const name = regionName(chip, section);
+      const what = section === "lock" ? "the lock bits" : "the fuses";
+      const changes = values.flatMap((fuse, i) =>
+        fuse.value === from[i]?.value
+          ? []
+          : [`${fuse.name} from ${fuseHex(from[i])} to ${fuseHex(fuse)}`],
+      );
+      return {
+        title: `Write ${name}?`,
+        paragraphs: [
+          `This changes ${joinList(changes)}. Nothing else on the chip is written.`,
+          fuseWarning(family, section),
+          "burnwright saves what they are now first, and reads them back after.",
+          ...(context.programmer ? [whichProgrammer(context.programmer)] : []),
+          ...(context.availability ? [context.availability] : []),
+        ],
+        confirm: `Write ${what}`,
+        cancel: "Don't write",
+      };
+    }
     case "cancel":
       return confirm.op === "write"
         ? {
             title: "Stop the write?",
             paragraphs: [
-              confirm.region === "data"
-                ? `Stopping now leaves ${regionName(confirm.chip, "data")} half-written. It will need writing again before it's any use.`
+              confirm.region !== "code"
+                ? `Stopping now leaves ${regionName(confirm.chip, confirm.region)} half-written. It will need writing again before it's any use.`
                 : `Stopping now leaves ${confirm.chip} half-programmed. It will need erasing or writing again before it's any use.`,
             ],
             confirm: "Stop the write",
@@ -647,8 +777,8 @@ export function confirmCopy(confirm: Confirm, context: ConfirmContext): ConfirmC
       const paragraphs: string[] = [];
       if (stop) {
         paragraphs.push(
-          stop.region === "data"
-            ? `A write to ${regionName(stop.chip, "data")} is running. Closing stops it and leaves it half-written: it will need writing again before it's any use.`
+          stop.region !== "code"
+            ? `A write to ${regionName(stop.chip, stop.region)} is running. Closing stops it and leaves it half-written: it will need writing again before it's any use.`
             : stop.op === "write"
             ? `A write to ${stop.chip} is running. Closing stops it and leaves ${stop.chip} half-programmed: it will need erasing or writing again before it's any use.`
             : `An erase of ${stop.chip} is running. Closing stops it and leaves ${stop.chip} half-erased: it will need erasing again before it's any use.`,

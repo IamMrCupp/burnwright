@@ -160,6 +160,15 @@ export function previewSetup(): {
             chip: "ATMEGA328P@DIP28",
             memory: onChip.slice(0, 32_768),
             eeprom: onChip.slice(0x8000, 0x8400),
+            fuses: {
+              fuses: [
+                { name: "lfuse", value: 0x62, digits: 2 },
+                { name: "hfuse", value: 0xd9, digits: 2 },
+                { name: "efuse", value: 0xff, digits: 2 },
+              ],
+              user_id: [],
+              lock: [{ name: "lock", value: 0xff, digits: 2 }],
+            },
           }
         : { chip: "W25Q32BV@SOIC8", memory: onChip },
     files: {

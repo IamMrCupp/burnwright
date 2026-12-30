@@ -125,6 +125,10 @@ fn main() {
             read_returns_stdout_and_streams_progress,
         ),
         ("read_passes_the_memory_kind", read_passes_the_memory_kind),
+        (
+            "fuses_are_for_our_own_minipro_and_never_an_ordinary_write",
+            fuses_are_for_our_own_minipro_and_never_an_ordinary_write,
+        ),
         ("read_failure_is_reported", read_failure_is_reported),
         (
             "write_pipes_the_image_on_stdin",
@@ -811,14 +815,36 @@ fn read_returns_stdout_and_streams_progress() {
 }
 
 fn read_passes_the_memory_kind() {
-    for (kind, arg) in [(MemoryKind::Data, "data"), (MemoryKind::Config, "config")] {
-        let fake = Fake::new(&format!("read-{arg}")).stdout(b"x");
-        fake.engine().read(PART, kind, &ctx()).unwrap();
-        assert_eq!(
-            fake.calls(),
-            vec![args(&["-p", PART, "-c", arg, "-r", "-"])]
-        );
-    }
+    let fake = Fake::new("read-data").stdout(b"x");
+    fake.engine().read(PART, MemoryKind::Data, &ctx()).unwrap();
+    assert_eq!(
+        fake.calls(),
+        vec![args(&["-p", PART, "-c", "data", "-r", "-"])]
+    );
+}
+
+/// Only the bundled 0.7.4 is trusted with fuses, and no write of them goes
+/// the ordinary way, which would take the lock bits along.
+fn fuses_are_for_our_own_minipro_and_never_an_ordinary_write() {
+    let fake = Fake::new("fuses").stdout(b"lfuse = 0x62\n");
+    let own = fake.engine().read_fuse_text(PART, &ctx()).unwrap_err();
+    assert!(matches!(own, EngineError::Unsupported(_)), "{own:?}");
+    let err = fake
+        .engine()
+        .write(PART, MemoryKind::Config, b"lfuse = 0x62\n", &ctx())
+        .unwrap_err();
+    assert!(matches!(err, EngineError::InvalidInput(_)), "{err:?}");
+    assert!(fake.calls().is_empty());
+
+    let ours = MiniproEngine::new(fake.binary.clone().with_speed_option());
+    assert_eq!(
+        ours.read_fuse_text(PART, &ctx()).unwrap(),
+        b"lfuse = 0x62\n"
+    );
+    assert_eq!(
+        fake.calls(),
+        vec![args(&["-p", PART, "-c", "config", "-r", "-"])]
+    );
 }
 
 fn read_failure_is_reported() {

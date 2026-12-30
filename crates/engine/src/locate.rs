@@ -119,6 +119,13 @@ impl MiniproBinary {
         self.speed_option
     }
 
+    /// Whether fuses can be read and written with it: only the bundled 0.7.4.
+    /// Later minipro gets AVR fuses wrong, and one the user set themselves
+    /// may be any version.
+    pub fn knows_fuses(&self) -> bool {
+        self.speed_option
+    }
+
     /// The program path.
     pub fn program(&self) -> &Path {
         &self.program

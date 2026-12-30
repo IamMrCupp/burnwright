@@ -6,6 +6,8 @@ import {
   PROGRAMMERS,
   type ChipInfo,
   type ChipMemory,
+  type Fuse,
+  type FuseSection,
   type MemoryKind,
   type Programmer,
 } from "../engine";
@@ -119,9 +121,26 @@ export function availabilityWarning(
  */
 export type Region = Extract<MemoryKind, "code" | "data">;
 
-/** What to call `region` of `chip`: the chip itself, or its EEPROM. */
-export function regionName(chip: string, region: Region): string {
-  return region === "data" ? `${chip}'s EEPROM` : chip;
+/** What an operation can be on: a memory, or a section of the fuses. */
+export type Target = Region | FuseSection;
+
+/** What to call `target` of `chip`: the chip itself, or that part of it. */
+export function regionName(chip: string, target: Target): string {
+  switch (target) {
+    case "code":
+      return chip;
+    case "data":
+      return `${chip}'s EEPROM`;
+    case "fuses":
+      return `${chip}'s fuses`;
+    case "lock":
+      return `${chip}'s lock bits`;
+  }
+}
+
+/** A fuse's value the way minipro and datasheets write it: "0xE2". */
+export function fuseHex(fuse: Pick<Fuse, "value" | "digits">): string {
+  return `0x${fuse.value.toString(16).toUpperCase().padStart(fuse.digits, "0")}`;
 }
 
 /** How the buffer's length compares with the chip's image size. */

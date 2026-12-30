@@ -79,8 +79,6 @@ part you picked, or a file that's the wrong size, halts the operation before
 it starts. You can carry on anyway. It's rarely the right call: the wrong
 settings can damage a chip.
 
-What it can't do yet: fuses and lock bits.
-
 ### A microcontroller's EEPROM
 
 Pick a microcontroller with EEPROM and the Buffer panel gets two buttons,
@@ -104,6 +102,34 @@ memory for them. On those it's one-time registers — a write there is permanent
 None of this has met a real microcontroller yet. If you try it, use one you
 can afford to lose and [say how it went](testing-on-hardware.md).
 
+### Fuses and lock bits
+
+Pick an AVR, PIC or AT89 and the Chip panel gets a **Fuses** section. **Read
+fuses** shows them by minipro's names, in hex and bits. Change the hex and press
+**Write**: burnwright lists what's changing, saves what's there now, writes it
+and reads it back.
+
+**A wrong fuse can leave a chip you can't use.** Fuses pick the clock and the
+reset pin, so check the values against the datasheet — burnwright shows the
+bits, it doesn't know what they mean.
+
+- **Lock bits have a button of their own**, and a fuse write never touches
+  them. Once they're set the chip can't be read back, and usually the only way
+  out is erasing all of it.
+- **PICs don't have separate lock bits.** Code protection is part of the
+  configuration words.
+- **Erasing a PIC resets its configuration words**, and so does writing its
+  program. They're in the backup, so write them again afterwards.
+- **There's no way past a chip ID mismatch here.** Reads and writes have one.
+  Fuses don't.
+- **Not on a T76.** The minipro that drives it gets AVR fuses wrong. The same
+  goes for a minipro you've set yourself: burnwright only uses its own.
+- **Some chips aren't covered.** minipro has no fuse details for a couple of
+  hundred PICs and a few AVRs and AT89s, and burnwright says so when you read
+  one.
+
+Nobody's tried any of this on a real chip yet. Start with one you can lose.
+
 ### The backup
 
 Every write and erase starts with one. If it fails, the chip isn't touched.
@@ -117,7 +143,8 @@ Every write and erase starts with one. If it fails, the chip isn't touched.
   asked for each time, never remembered.
 - **It covers what's about to change.** Writing a program or erasing backs up a
   microcontroller's EEPROM too, as a second file ending in `-data.bin`. Writing
-  the EEPROM backs up just that. Fuses aren't in it.
+  the EEPROM backs up just that. Fuses are saved too when burnwright can read
+  them, as text in a file ending in `-fuses.txt`.
 
 **Backups…** in the Buffer panel opens the folder, and a backup opens like any
 other file. Save asks where to, so you can't write over one by accident.

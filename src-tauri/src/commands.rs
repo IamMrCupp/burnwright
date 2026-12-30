@@ -48,9 +48,9 @@ use engine::diagnose::Diagnosis;
 use engine::{
     AlgorithmFile, AlgorithmSearch, AlgorithmUser, AttachedProgrammer, BackupReceipt, Bench,
     ChipCatalog, ChipCheck, ChipInfo, ChipList, ChipRead, ChipSearch, DeviceInfo, DeviceState,
-    Engine, EngineError, EngineResult, ImageFormat, MemoryKind, MiniproBackend, MiniproBuild,
-    MiniproEngine, MiniproRoutes, MiniproSource, OpContext, Overrides, Probe, Programmer,
-    ProgressEvent, Session, SpiDetect, SpiPins, SpiSpeed,
+    Engine, EngineError, EngineResult, Fuse, FuseSection, FuseSet, ImageFormat, MemoryKind,
+    MiniproBackend, MiniproBuild, MiniproEngine, MiniproRoutes, MiniproSource, OpContext,
+    Overrides, Probe, Programmer, ProgressEvent, Session, SpiDetect, SpiPins, SpiSpeed,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -353,19 +353,32 @@ impl Change {
     /// The memories that may not come out of it as they were. minipro erases
     /// the whole chip before it writes the main memory, and that usually
     /// takes the EEPROM too. It leaves the rest alone when it writes the
-    /// EEPROM.
-    fn puts_at_risk(self, has_eeprom: bool) -> &'static [MemoryKind] {
-        match self {
-            Change::Write(MemoryKind::Data) => &[MemoryKind::Data],
-            _ if has_eeprom => &[MemoryKind::Code, MemoryKind::Data],
-            _ => &[MemoryKind::Code],
+    /// EEPROM. An erase resets a PIC's configuration words, so any fuses
+    /// count as well.
+    fn puts_at_risk(self, extra: Extra) -> Vec<MemoryKind> {
+        if self == Change::Write(MemoryKind::Data) {
+            return vec![MemoryKind::Data];
         }
+        let mut regions = vec![MemoryKind::Code];
+        regions.extend(extra.eeprom.then_some(MemoryKind::Data));
+        regions.extend(extra.fuses.then_some(MemoryKind::Config));
+        regions
     }
 }
 
-/// Whether the session's chip has EEPROM, by minipro's database. Not knowing
-/// is a failed backup: guessing "no" would lose it without a word.
-fn has_eeprom(backend: &MiniproBackend, session: &Session) -> EngineResult<bool> {
+/// What a chip has beside its main memory.
+#[derive(Debug, Clone, Copy, Default)]
+struct Extra {
+    eeprom: bool,
+    /// Fuses this minipro can read.
+    fuses: bool,
+}
+
+/// What the session's chip has beside its main memory, by minipro's
+/// database. Not knowing is a failed backup: guessing "nothing" would lose
+/// it without a word.
+fn extra_of(backend: &MiniproBackend, session: &Session) -> EngineResult<Extra> {
+    let fuses = backend.knows_fuses(session)?;
     let programmer = match session.probe() {
         Probe::Xgecu { model: Some(model) } => Programmer::from_model(model),
         _ => None,
@@ -379,7 +392,10 @@ fn has_eeprom(backend: &MiniproBackend, session: &Session) -> EngineResult<bool>
             part,
             &OpContext::new(),
         )
-        .map(|info| info.eeprom.is_some())
+        .map(|info| Extra {
+            eeprom: info.eeprom.is_some(),
+            fuses: fuses && info.fuses.is_some(),
+        })
         .map_err(|err| {
             EngineError::BackupFailed(format!("couldn't look up what memories {part} has: {err}"))
         })
@@ -399,8 +415,114 @@ fn receipt_for(
         BackupChoice::Read => &[],
         BackupChoice::LastRead => kept,
     };
-    let eeprom = change != Change::Write(MemoryKind::Data) && has_eeprom(backend, session)?;
-    bench.backup_socketed(backend, session, change.puts_at_risk(eeprom), kept, ctx)
+    let extra = match change {
+        Change::Write(MemoryKind::Data) => Extra::default(),
+        _ => extra_of(backend, session)?,
+    };
+    bench.backup_socketed(backend, session, &change.puts_at_risk(extra), kept, ctx)
+}
+
+/// Read `part`'s fuses, user ID and lock bits (`-c config -r -`). Fails with
+/// `unsupported` when minipro doesn't know the chip's fuses, and for any
+/// minipro but the bundled 0.7.4.
+#[tauri::command]
+pub async fn read_fuses(
+    ops: State<'_, DeviceOps>,
+    part: String,
+    op_id: String,
+    on_progress: Channel<ProgressEvent>,
+) -> CommandResult<FuseSet> {
+    read_fuses_of(&ops, part, op_id, channel_sink(on_progress)).await
+}
+
+async fn read_fuses_of<S>(
+    ops: &DeviceOps,
+    part: String,
+    op_id: String,
+    sink: S,
+) -> CommandResult<FuseSet>
+where
+    S: Fn(ProgressEvent) + Send + Sync + 'static,
+{
+    let checks = Overrides::default();
+    run_on_chip(
+        ops,
+        part,
+        op_id,
+        checks,
+        None,
+        sink,
+        |bench, backend, session, ctx| {
+            FuseSet::parse(&bench.read(backend, session, MemoryKind::Config, ctx)?)
+        },
+    )
+    .await
+}
+
+/// What the chip holds after [`write_fuses`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FusesWritten {
+    pub now: FuseSet,
+    /// `false` for lock bits that can't be read back: `now` doesn't say
+    /// whether they took.
+    pub checked: bool,
+}
+
+/// Write one section of `part`'s fuses: `values` is all of it, changed or
+/// not. The chip's fuses are read and saved first, always; `values` is
+/// checked against them; and they're read back after. No check can be turned
+/// off: a fuse written to the wrong chip can put it out of reach.
+#[tauri::command]
+pub async fn write_fuses(
+    ops: State<'_, DeviceOps>,
+    part: String,
+    section: FuseSection,
+    values: Vec<Fuse>,
+    op_id: String,
+    on_progress: Channel<ProgressEvent>,
+) -> CommandResult<FusesWritten> {
+    write_fuses_of(
+        &ops,
+        part,
+        section,
+        values,
+        op_id,
+        channel_sink(on_progress),
+    )
+    .await
+}
+
+async fn write_fuses_of<S>(
+    ops: &DeviceOps,
+    part: String,
+    section: FuseSection,
+    values: Vec<Fuse>,
+    op_id: String,
+    sink: S,
+) -> CommandResult<FusesWritten>
+where
+    S: Fn(ProgressEvent) + Send + Sync + 'static,
+{
+    let checks = Overrides::default();
+    run_on_chip(
+        ops,
+        part,
+        op_id,
+        checks,
+        None,
+        sink,
+        move |bench, backend, session, ctx| {
+            let before = bench.read_kept(backend, session, MemoryKind::Config, ctx)?;
+            engine::fuses::check_change(FuseSet::parse(before.image())?.section(section), &values)?;
+            let kept = std::slice::from_ref(&before);
+            let receipt =
+                bench.backup_socketed(backend, session, &[MemoryKind::Config], kept, ctx)?;
+            let checked = backend.write_fuses(session, section, &values, &receipt, ctx)?;
+            let now = FuseSet::parse(&bench.read(backend, session, MemoryKind::Config, ctx)?)?;
+            Ok(FusesWritten { now, checked })
+        },
+    )
+    .await
 }
 
 /// Read `kind` memory of `part` (`-r -`). The read is kept, so a write or
@@ -1568,12 +1690,23 @@ mod tests {
         /// FF. A `fail-read` or `fail-write` file makes that one fail. `-d`
         /// describes an ATmega328P (with EEPROM, kept in `eeprom`) or a plain
         /// memory, and fails for a `nameless` one. As with the real thing, a
-        /// write empties the whole chip first unless it's given `-e`.
+        /// write empties the whole chip first unless it's given `-e`. Fuses
+        /// are in `fuses` and `lock`; with a `stuck` file a write of them
+        /// changes nothing and still ends well, as the real one does.
         const SCRIPT: &str = r#"#!/bin/sh
 here="${0%/*}"
 what=chip; name=
 case " $* " in *" -c data "*) what=eeprom; name="-eeprom" ;; esac
+case " $* " in *" --lock "*) section=lock ;; *) section=fuses ;; esac
 case " $* " in
+  *" -c config"*" -r "*) echo read-fuses >> "$here/log"; cat "$here/fuses" "$here/lock" ;;
+  *" -c config"*" -w "*) echo "write-$section" >> "$here/log"
+    if [ -e "$here/stuck" ]; then echo "Fuses verify error!" >&2; cat > /dev/null
+    else cat > "$here/$section"; fi ;;
+  *" -c config"*" -m "*) echo "verify-$section" >> "$here/log"
+    if [ -e "$here/write-only" ]; then echo "Can't read the lock byte for this device!" >&2; exit 1; fi
+    cat > "$here/wanted"
+    cmp -s "$here/wanted" "$here/$section" || { echo "Fuse bits verification error!" >&2; exit 1; } ;;
   *" -d nameless"*) echo "nothing known" >&2; exit 1 ;;
   *" -d ATMEGA"*) printf 'Name: ATMEGA328P\nMemory: 4 Bytes + 4 Bytes\nProtocol: 0x1d\n' >&2 ;;
   *" -d "*) printf 'Name: AT28C64\nMemory: 4 Bytes\nProtocol: 0x06\n' >&2 ;;
@@ -1604,6 +1737,62 @@ esac
                 ops.set_minipro_path(Some(minipro));
                 ops.set_backup_dir(dir.path().join("backups"));
                 Self { dir, ops }
+            }
+
+            /// With the stand-in in place of burnwright's own minipro, the
+            /// one that's trusted with fuses.
+            fn bundled() -> Self {
+                let rig = Self::new();
+                rig.ops.set_minipro_path(None);
+                rig.ops.set_bundled(crate::ops::Bundled {
+                    sidecar: Some(rig.dir.path().join("minipro")),
+                    ..Default::default()
+                });
+                rig.put("fuses", "lfuse = 0x62\nhfuse = 0xd9\n");
+                rig.put("lock", "lock = 0xff\n");
+                rig
+            }
+
+            fn put(&self, name: &str, text: &str) {
+                std::fs::write(self.dir.path().join(name), text).unwrap();
+            }
+
+            fn get(&self, name: &str) -> String {
+                std::fs::read_to_string(self.dir.path().join(name)).unwrap()
+            }
+
+            fn write_fuses(
+                &self,
+                section: FuseSection,
+                values: &[(&str, u16)],
+            ) -> CommandResult<FusesWritten> {
+                let values = values
+                    .iter()
+                    .map(|&(name, value)| Fuse {
+                        name: name.into(),
+                        value,
+                        digits: 2,
+                    })
+                    .collect();
+                tauri::async_runtime::block_on(write_fuses_of(
+                    &self.ops,
+                    MCU.into(),
+                    section,
+                    values,
+                    "fuses".into(),
+                    |_| {},
+                ))
+            }
+
+            /// The fuse backups' text.
+            fn fuse_backups(&self) -> Vec<String> {
+                let Ok(dir) = std::fs::read_dir(self.dir.path().join("backups")) else {
+                    return Vec::new();
+                };
+                dir.map(|entry| entry.unwrap().path())
+                    .filter(|path| path.to_str().unwrap().ends_with("-fuses.txt"))
+                    .map(|path| std::fs::read_to_string(path).unwrap())
+                    .collect()
             }
 
             fn read(&self, part: &str) -> CommandResult<Vec<u8>> {
@@ -1803,6 +1992,84 @@ esac
             assert_eq!(err.kind, "backup_failed");
             assert!(rig.ran().is_empty());
             assert_eq!((rig.chip(), rig.eeprom()), (b"old!".into(), b"keys".into()));
+        }
+
+        const ALL_FUSES: &str = "lfuse = 0x62\nhfuse = 0xd9\nlock = 0xff\n";
+
+        #[test]
+        fn a_fuse_write_saves_checks_and_leaves_the_lock_bits() {
+            let rig = Rig::bundled();
+            let done = rig
+                .write_fuses(FuseSection::Fuses, &[("lfuse", 0xe2), ("hfuse", 0xd9)])
+                .unwrap();
+            assert_eq!(
+                rig.ran(),
+                ["read-fuses", "write-fuses", "verify-fuses", "read-fuses"]
+            );
+            assert_eq!(rig.get("fuses"), "lfuse = 0xe2\nhfuse = 0xd9\n");
+            assert_eq!(rig.get("lock"), "lock = 0xff\n");
+            assert_eq!(rig.fuse_backups(), [ALL_FUSES]);
+            assert!(done.checked);
+            assert_eq!(done.now.fuses[0].value, 0xe2);
+
+            rig.write_fuses(FuseSection::Lock, &[("lock", 0xfc)])
+                .unwrap();
+            assert_eq!(rig.get("lock"), "lock = 0xfc\n");
+            assert_eq!(rig.get("fuses"), "lfuse = 0xe2\nhfuse = 0xd9\n");
+        }
+
+        #[test]
+        fn a_fuse_write_that_didnt_take_is_a_failure_whatever_minipro_says() {
+            let rig = Rig::bundled();
+            rig.put("stuck", "");
+            let err = rig
+                .write_fuses(FuseSection::Fuses, &[("lfuse", 0xe2), ("hfuse", 0xd9)])
+                .unwrap_err();
+            assert_eq!(err.kind, "verify_failed");
+            assert_eq!(rig.fuse_backups(), [ALL_FUSES]);
+        }
+
+        #[test]
+        fn lock_bits_that_cant_be_read_back_are_said_to_be_unchecked() {
+            let rig = Rig::bundled();
+            rig.put("write-only", "");
+            let done = rig
+                .write_fuses(FuseSection::Lock, &[("lock", 0xfc)])
+                .unwrap();
+            assert!(!done.checked);
+        }
+
+        #[test]
+        fn fuses_the_chip_doesnt_have_are_never_written() {
+            let rig = Rig::bundled();
+            for (section, values) in [
+                (FuseSection::Fuses, &[("lfuse", 0xe2)][..]),
+                (FuseSection::Fuses, &[("word1", 0xe2), ("hfuse", 0xd9)]),
+                (FuseSection::Fuses, &[("lfuse", 0x62), ("hfuse", 0xd9)]),
+                (FuseSection::Lock, &[("lfuse", 0xe2)]),
+            ] {
+                let err = rig.write_fuses(section, values).unwrap_err();
+                assert_eq!(err.kind, "invalid_input", "{values:?}");
+                assert_eq!(rig.ran(), ["read-fuses"]);
+            }
+            // Someone's own minipro isn't asked at all.
+            let own = Rig::new();
+            let err = own
+                .write_fuses(FuseSection::Fuses, &[("lfuse", 0xe2)])
+                .unwrap_err();
+            assert_eq!(err.kind, "unsupported");
+            assert!(own.ran().is_empty());
+        }
+
+        #[test]
+        fn an_erase_backs_up_the_fuses_when_they_can_be_read() {
+            let rig = Rig::bundled();
+            rig.erase_part(MCU, BackupChoice::Read).unwrap();
+            assert_eq!(rig.ran(), ["read", "read-eeprom", "read-fuses", "erase"]);
+            assert_eq!(rig.fuse_backups(), [ALL_FUSES]);
+            // A plain memory has none.
+            rig.erase(BackupChoice::Read).unwrap();
+            assert!(!rig.ran().contains(&"read-fuses".to_string()));
         }
 
         #[test]

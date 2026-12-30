@@ -7,6 +7,7 @@ import {
   autoAvailability,
   bufferSizeCheck,
   detectedAlgorithmUser,
+  fuseAvailability,
   programmerAmongSeveral,
   operationAvailability,
   selectedEeprom,
@@ -23,6 +24,7 @@ import type { EditorMemory } from "../hexview";
 import { BufferPanel } from "./BufferPanel";
 import { ChipPicker } from "./ChipPicker";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { FusePanel } from "./FusePanel";
 import { LogPane } from "./LogPane";
 import { OperationsPanel } from "./OperationsPanel";
 import { ProgrammerBar } from "./ProgrammerBar";
@@ -132,6 +134,7 @@ export function DeviceScreen({
         availability: info ? availabilityWarning(info, programmer) : null,
         programmer: programmerAmongSeveral(state),
         eeprom: selectedEeprom(state) !== null,
+        fuses: info?.fuses ?? null,
       })
     : null;
 
@@ -170,7 +173,17 @@ export function DeviceScreen({
         onCloseAuto={controller.closeAuto}
         spiSpeed={spiSpeedFor(state)}
         onSpiSpeed={controller.setSpiSpeed}
-      />
+      >
+        {info?.fuses && (
+          <FusePanel
+            family={info.fuses}
+            fuses={state.fuses}
+            availability={fuseAvailability(state)}
+            onRead={controller.readFuses}
+            onWrite={controller.requestFuses}
+          />
+        )}
+      </ChipPicker>
     ),
   };
   const mainPanels = {

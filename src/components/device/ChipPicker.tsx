@@ -48,6 +48,8 @@ export interface ChipPickerProps {
   onSpiSpeed: (speed: SpiSpeed) => void;
   /** The handle the panel is moved by, drawn at the start of its header. */
   grip?: ReactNode;
+  /** What goes under the chip's details: its fuses, when it has them. */
+  children?: ReactNode;
 }
 
 const SPEED_HINT =
@@ -82,6 +84,7 @@ export const ChipPicker = memo(function ChipPicker({
   spiSpeed,
   onSpiSpeed,
   grip,
+  children,
 }: ChipPickerProps) {
   const inputId = useId();
   const listId = useId();
@@ -300,6 +303,7 @@ export const ChipPicker = memo(function ChipPicker({
               </p>
             </div>
           )}
+          {children}
         </div>
       ) : (
         <p className="hint">No chip picked.</p>
@@ -429,9 +433,6 @@ function ChipDetails({ info, programmer }: { info: ChipInfo; programmer: Program
           {info.name} is a logic IC. minipro can only test it: there is nothing to read,
           write or erase, and burnwright doesn't run logic tests yet.
         </p>
-      )}
-      {info.eeprom !== null && (
-        <p className="hint">burnwright doesn't read or write this chip's fuses yet.</p>
       )}
     </>
   );

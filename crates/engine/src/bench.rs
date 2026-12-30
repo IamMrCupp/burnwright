@@ -99,6 +99,18 @@ impl BackupReceipt {
         self.files().first()
     }
 
+    /// Whether this lets `region` of the chip in `session` be changed.
+    pub(crate) fn covers(&self, session: &Session, region: MemoryKind) -> bool {
+        self.session == session.id()
+            && self.backend == session.backend()
+            && match &self.kind {
+                ReceiptKind::Saved { files, blank } => {
+                    files.iter().any(|file| file.region == region) || blank.contains(&region)
+                }
+                ReceiptKind::Waived(_) => true,
+            }
+    }
+
     /// Every backup file that was taken.
     pub fn files(&self) -> &[SavedBackup] {
         match &self.kind {
@@ -299,13 +311,23 @@ impl Bench {
                 None => {
                     info(
                         ctx,
-                        if region == MemoryKind::Data {
-                            "Backup: reading the EEPROM"
-                        } else {
-                            "Backup: reading the chip"
+                        match region {
+                            MemoryKind::Code => "Backup: reading the chip",
+                            MemoryKind::Data => "Backup: reading the EEPROM",
+                            MemoryKind::Config => "Backup: reading the fuses",
                         },
                     );
-                    Cow::Owned(self.read(backend, session, region, &reading)?)
+                    match self.read(backend, session, region, &reading) {
+                        // Some microcontrollers' fuses aren't in minipro's
+                        // database. Nothing can be done about those here.
+                        Err(EngineError::Unsupported(why))
+                            if region == MemoryKind::Config && regions.len() > 1 =>
+                        {
+                            info(ctx, &format!("Backup: no fuses in it. {why}"));
+                            continue;
+                        }
+                        read => Cow::Owned(read?),
+                    }
                 }
             };
             if image.is_empty() {
@@ -317,7 +339,7 @@ impl Bench {
         let erased = backend.capabilities(session.target()).erased;
         let (mut files, mut blank) = (Vec::new(), Vec::new());
         for (region, image) in images {
-            if image.iter().all(|&byte| byte == erased) {
+            if region != MemoryKind::Config && image.iter().all(|&byte| byte == erased) {
                 blank.push(region);
             } else {
                 files.push(self.save(session, region, &image)?);
@@ -534,8 +556,14 @@ impl Bench {
             name.push('-');
             name.push_str(region_slug(region));
         }
-        let path = self.backups.join(format!("{name}.bin"));
-        let partial = self.backups.join(format!("{name}.bin.partial"));
+        // Fuses are text, and can be read as it.
+        let ext = if region == MemoryKind::Config {
+            "txt"
+        } else {
+            "bin"
+        };
+        let path = self.backups.join(format!("{name}.{ext}"));
+        let partial = self.backups.join(format!("{name}.{ext}.partial"));
 
         write_synced(&partial, image).map_err(|e| failed("write", &partial, e))?;
         fs::rename(&partial, &path).map_err(|e| failed("rename", &partial, e))?;
@@ -546,8 +574,8 @@ impl Bench {
                 path.display()
             )));
         }
-        let sums = self.backups.join(format!("{name}.bin.sha256"));
-        write_synced(&sums, format!("{sha256}  {name}.bin\n").as_bytes())
+        let sums = self.backups.join(format!("{name}.{ext}.sha256"));
+        write_synced(&sums, format!("{sha256}  {name}.{ext}\n").as_bytes())
             .map_err(|e| failed("write", &sums, e))?;
 
         Ok(SavedBackup {
@@ -743,7 +771,7 @@ fn region_slug(region: MemoryKind) -> &'static str {
     match region {
         MemoryKind::Code => "code",
         MemoryKind::Data => "data",
-        MemoryKind::Config => "config",
+        MemoryKind::Config => "fuses",
     }
 }
 

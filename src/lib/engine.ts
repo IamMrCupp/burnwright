@@ -242,6 +242,8 @@ export interface ChipInfo {
    * flash chip that's registers a write can't be undone in.
    */
   eeprom: number | null;
+  /** What kind of fuses it has, if it's a kind that has them. */
+  fuses: FuseFamily | null;
   socket: ChipSocket | null;
   /** Xgpro's picture of the in-circuit wiring, e.g. "ICP009.JPG". `null`: no ICSP mode. */
   icsp: string | null;
@@ -253,6 +255,40 @@ export interface ChipInfo {
   write_buffer_size: number | null;
   /** Everything else minipro printed: voltages, pulse delay, a logic IC's vector count. */
   details: { label: string; value: string }[];
+}
+
+/**
+ * How a microcontroller's fuses work (mirrors `engine::FuseFamily`). A PIC's
+ * code protection is part of its configuration words, and an erase resets
+ * them; the other two have lock bits of their own.
+ */
+export type FuseFamily = "avr" | "pic" | "at89";
+
+/** A part of the fuses that's written by itself (mirrors `engine::FuseSection`). */
+export type FuseSection = "fuses" | "lock";
+
+/** One fuse byte, configuration word or set of lock bits (mirrors `engine::Fuse`). */
+export interface Fuse {
+  /** minipro's name for it: "lfuse", "word1", "lock". */
+  name: string;
+  value: number;
+  /** Hex digits: 2 for a byte, 4 for a word. */
+  digits: number;
+}
+
+/** What a chip's fuses hold (mirrors `engine::FuseSet`). */
+export interface FuseSet {
+  fuses: Fuse[];
+  /** Shown, never written. */
+  user_id: Fuse[];
+  lock: Fuse[];
+}
+
+/** What the chip holds after `writeFuses` (mirrors `commands::FusesWritten`). */
+export interface FusesWritten {
+  now: FuseSet;
+  /** `false` for lock bits that can't be read back. */
+  checked: boolean;
 }
 
 /**
@@ -995,6 +1031,19 @@ export const engine = {
   /** Erase `part`, after a backup like `write`'s. */
   erase: (part: string, options?: ChangeOptions): Promise<void> =>
     chipOp("erase", { part, backup: options?.backup ?? "read" }, options),
+  /** Read `part`'s fuses, user ID and lock bits. Rejects with `unsupported` when minipro doesn't know them. */
+  readFuses: (part: string, options?: OperationOptions): Promise<FuseSet> =>
+    deviceOp("read_fuses", { part }, options),
+  /**
+   * Write one section of `part`'s fuses. `values` is the whole section,
+   * changed or not. They're always saved first and read back after.
+   */
+  writeFuses: (
+    part: string,
+    section: FuseSection,
+    values: Fuse[],
+    options?: OperationOptions,
+  ): Promise<FusesWritten> => deviceOp("write_fuses", { part, section, values }, options),
   /** The folder backups go in, made if it isn't there yet. */
   backupFolder: (): Promise<string> => invoke("backup_folder"),
   /**

@@ -29,6 +29,7 @@ pub mod chips;
 pub mod cli;
 pub mod diagnose;
 pub mod flashrom;
+pub mod fuses;
 pub mod image;
 pub mod locate;
 pub mod minipro_backend;
@@ -51,6 +52,7 @@ pub use flashrom::{
     FLASHROM_ENV, FlashromBackend, FlashromBinary, FlashromLocateError, FlashromLocator,
     FlashromSource, KB9012_PART,
 };
+pub use fuses::{Fuse, FuseFamily, FuseSection, FuseSet};
 pub use image::{DEFAULT_FILL, ImageError, ImageFormat};
 pub use locate::{LocateError, MINIPRO_ENV, MiniproBinary, MiniproLocator, MiniproSource};
 pub use minipro_backend::MiniproBackend;
