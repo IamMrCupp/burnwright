@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.0](https://github.com/IamMrCupp/burnwright/compare/v0.34.0...v0.35.0) (2026-12-30)
+
+
+### Features
+
+* **device:** read and write fuses, with lock bits apart ([#244](https://github.com/IamMrCupp/burnwright/issues/244)) ([a45938a](https://github.com/IamMrCupp/burnwright/commit/a45938abedd9c7fb9e29e99ff1af3e522aa41db5))
+
 ## [0.34.0](https://github.com/IamMrCupp/burnwright/compare/v0.33.0...v0.34.0) (2026-12-30)
 
 
