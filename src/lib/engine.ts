@@ -291,6 +291,24 @@ export interface FusesWritten {
   checked: boolean;
 }
 
+/** What a logic chip did in its test (mirrors `engine::LogicTest`). */
+export interface LogicTest {
+  pins: number;
+  vectors: LogicVector[];
+}
+
+/** One step of a logic test (mirrors `engine::LogicVector`). */
+export interface LogicVector {
+  /**
+   * A letter for each pin, pin 1 first: `0` and `1` are driven, `C` is
+   * pulsed, `L`, `H` and `Z` are what an output should be, `X` is left
+   * alone, `G` and `V` are power.
+   */
+  expected: string;
+  /** The pins that got it wrong, counting from 1. */
+  wrong: number[];
+}
+
 /**
  * Whether `programmer` takes `chip`: `null` when minipro didn't say. The
  * shared TL866II+/T48/T56 list has chips only one of them can program, and
@@ -995,6 +1013,12 @@ export const engine = {
    */
   detectSpi: (pins: SpiPins, options?: OperationOptions): Promise<SpiDetect> =>
     deviceOp("detect_spi", { pins }, options),
+  /**
+   * Test the logic chip `part`. One that fails resolves, with the pins that
+   * got it wrong; a rejection means the test didn't run.
+   */
+  logicTest: (part: string, options?: OperationOptions): Promise<LogicTest> =>
+    deviceOp("logic_test", { part }, options),
   /** Read `kind` memory from `part`. */
   read: (
     part: string,

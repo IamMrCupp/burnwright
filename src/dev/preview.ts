@@ -17,7 +17,7 @@
 // `t56` or `tl866ii` with another model, and `?firmware=old` with out-of-date
 // firmware. `?also=t76` plugs a second one in beside it, to pick between.
 // `?chip=mcu` puts an ATMEGA328P@DIP28 in the socket instead, which has
-// EEPROM beside its program.
+// EEPROM beside its program, and `?chip=logic` a 7400 with a dead output.
 // The pretend T56 and T76 have no algorithm file until one is chosen
 // ("Choose file…" picks a pretend one; `?algorithms=installed` starts with
 // one where minipro looks).
@@ -155,7 +155,9 @@ export function previewSetup(): {
       ? [programmer(params, "also")].filter((p) => p !== null)
       : undefined,
     socket:
-      params.get("chip") === "mcu"
+      params.get("chip") === "logic"
+        ? { chip: "7400", memory: new Uint8Array(), deadPins: [6] }
+        : params.get("chip") === "mcu"
         ? {
             chip: "ATMEGA328P@DIP28",
             memory: onChip.slice(0, 32_768),

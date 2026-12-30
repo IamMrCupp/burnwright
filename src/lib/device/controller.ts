@@ -58,6 +58,7 @@ import {
   fuseFailureOutcome,
   fusesReadOutcome,
   fusesWrittenOutcome,
+  logicOutcome,
   plainMessage,
   readOutcome,
   verifyOutcome,
@@ -111,6 +112,7 @@ export type DeviceEngine = Pick<
   | "chipInfo"
   | "checkChip"
   | "detectSpi"
+  | "logicTest"
   | "read"
   | "write"
   | "verify"
@@ -1067,7 +1069,7 @@ export class DeviceController {
   requestCancel = (): void => {
     const running = this.state.running;
     if (!running || running.cancelling) return;
-    const op = running.op === "check" ? "other" : running.op;
+    const op = running.op === "check" || running.op === "test" ? "other" : running.op;
     if (running.phase === "main" && mutatesDevice(op)) {
       this.dispatch({
         type: "confirm_opened",
@@ -1227,6 +1229,16 @@ export class DeviceController {
           await this.engine.write(chip, region, image, { ...options, backup });
           outcome = writeOutcome(name, image.length, overrides, saved);
           break;
+        case "test": {
+          const test = await this.engine.logicTest(chip, {
+            onProgress: this.onProgress,
+            signal: abort.signal,
+          });
+          this.dispatch({ type: "logic_tested", test });
+          this.dispatch({ type: "last_read_forgotten" });
+          outcome = logicOutcome(chip, test, activeProgrammer(this.state));
+          break;
+        }
         case "check": {
           // Only the TL866II+ can test pin contact. The T76's minipro has the
           // test too, but it ignores the answer and fails every pin.

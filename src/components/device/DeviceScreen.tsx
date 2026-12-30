@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { availabilityWarning } from "../../lib/device/chip";
 import type { DeviceController } from "../../lib/device/controller";
 import { confirmCopy } from "../../lib/device/messages";
@@ -25,6 +25,7 @@ import { BufferPanel } from "./BufferPanel";
 import { ChipPicker } from "./ChipPicker";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { FusePanel } from "./FusePanel";
+import { LogicGrid } from "./LogicGrid";
 import { LogPane } from "./LogPane";
 import { OperationsPanel } from "./OperationsPanel";
 import { ProgrammerBar } from "./ProgrammerBar";
@@ -55,7 +56,7 @@ const MASK_SKIP = ["chip"] as const;
 const SIDE_NAMES = { programmer: "Programmer", chip: "Chip" } as const;
 const MAIN_NAMES = { operations: "Operations", buffer: "Buffer", log: "Log" } as const;
 
-const OPS: readonly OpKind[] = ["read", "verify", "blank_check", "check", "erase", "write"];
+const OPS: readonly OpKind[] = ["read", "verify", "blank_check", "check", "erase", "write", "test"];
 
 /**
  * Where the focus goes after a confirmation whose button is now disabled:
@@ -188,8 +189,9 @@ export function DeviceScreen({
   };
   const mainPanels = {
     operations: (
+      <Fragment key="operations">
       <OperationsPanel
-        key="operations"
+        logic={info?.kind === "logic"}
         grip={main.grips.operations}
         availability={availability}
         running={state.running}
@@ -198,6 +200,8 @@ export function DeviceScreen({
         onCancel={controller.requestCancel}
         onRetry={controller.retry}
       />
+      {state.logicTest && chipName && <LogicGrid chip={chipName} test={state.logicTest} />}
+      </Fragment>
     ),
     buffer: (
       <BufferPanel

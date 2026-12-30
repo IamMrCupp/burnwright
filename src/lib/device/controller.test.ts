@@ -1062,6 +1062,41 @@ describe("chip picker", () => {
     expect(state().confirm).toBeNull();
     expect(commands()).not.toContain("read");
   });
+
+  it("tests a logic IC, and names the pins that got it wrong", async () => {
+    const good = setup({ socket: socketWith("7400", bytes()) });
+    await good.ready("7400");
+    good.controller.run("test");
+    await good.idle();
+    expect(good.state().outcome).toMatchObject({ op: "test", tone: "ok", title: "7400 passed" });
+    expect(good.state().logicTest?.vectors).toHaveLength(4);
+    // It's of the chip that was selected.
+    await good.ready("EEPROM16");
+    expect(good.state().logicTest).toBeNull();
+    expect(operationAvailability(good.state(), "test").enabled).toBe(false);
+
+    const bad = setup({ socket: { chip: "7400", memory: bytes(), deadPins: [3, 6] } });
+    await bad.ready("7400");
+    bad.controller.run("test");
+    await bad.idle();
+    expect(bad.state().outcome).toMatchObject({ tone: "error", title: "7400 failed" });
+    expect(bad.state().outcome?.details).toEqual(["Pins 3 and 6 got it wrong, in 4 of 4 steps."]);
+  });
+
+  it("asks about the socket when every output is wrong, or the test didn't run", async () => {
+    const { controller, state, ready, idle, fake } = setup({
+      socket: { chip: "7400", memory: bytes(), deadPins: [3, 6, 8, 11] },
+    });
+    await ready("7400");
+    controller.run("test");
+    await idle();
+    expect(state().outcome?.details.join(" ")).toContain("check there's a chip in the socket");
+    fake.failNext({ kind: "minipro", message: "Overcurrent protection!", device_state: null });
+    controller.run("test");
+    await idle();
+    expect(state().outcome).toMatchObject({ tone: "error", title: "Test failed" });
+    expect(state().logicTest).toBeNull();
+  });
 });
 
 describe("buffer", () => {

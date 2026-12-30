@@ -18,6 +18,9 @@ const OPERATIONS: readonly OpKind[] = [
   "write",
 ];
 
+/** All there is to do with a logic chip. */
+const LOGIC_OPERATIONS: readonly OpKind[] = ["test"];
+
 const DESTRUCTIVE: readonly OpKind[] = ["erase", "write"];
 
 const HINTS: Record<OpKind, string> = {
@@ -25,6 +28,7 @@ const HINTS: Record<OpKind, string> = {
   verify: "Compare the chip with the buffer",
   blank_check: "Check that the chip is erased",
   check: "Read the chip's ID and, on a TL866II+, test pin contact. Changes nothing.",
+  test: "Run the chip through its truth table and mark the pins that get it wrong",
   erase: "Erase the chip. Asks first, and takes a backup.",
   write: "Write the buffer to the chip. Asks first, and takes a backup.",
 };
@@ -32,6 +36,8 @@ const HINTS: Record<OpKind, string> = {
 export interface OperationsPanelProps {
   /** Whether each operation can start now, and if not, why. */
   availability: Record<OpKind, Availability>;
+  /** The selected chip is a logic IC: it gets Test in place of the rest. */
+  logic?: boolean;
   running: RunningOp | null;
   outcome: Outcome | null;
   onRun: (op: OpKind) => void;
@@ -58,6 +64,7 @@ function progressLabel(running: RunningOp): string {
  */
 export const OperationsPanel = memo(function OperationsPanel({
   availability,
+  logic = false,
   running,
   outcome,
   onRun,
@@ -66,11 +73,12 @@ export const OperationsPanel = memo(function OperationsPanel({
   grip,
 }: OperationsPanelProps) {
   const reasonId = useId();
+  const operations = logic ? LOGIC_OPERATIONS : OPERATIONS;
   // Why buttons are off: usually one reason for all of them, sometimes a
   // second for the two that need a buffer.
   const reasons = running
     ? []
-    : [...new Set(OPERATIONS.map((op) => availability[op].reason).filter(Boolean))];
+    : [...new Set(operations.map((op) => availability[op].reason).filter(Boolean))];
 
   return (
     // Focusable from code only: the confirmation dialog hands the focus
@@ -79,7 +87,7 @@ export const OperationsPanel = memo(function OperationsPanel({
       <div className="panel-title">
         {grip}
         <div className="ops-buttons" role="group" aria-label="Chip operations">
-          {OPERATIONS.map((op) => (
+          {operations.map((op) => (
             <button
               key={op}
               type="button"
