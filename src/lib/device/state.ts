@@ -265,12 +265,35 @@ export interface Mutating {
 export type Unsaved = "read" | "edits";
 
 /** The chip's contents, read back after a failed verify, to diff against the buffer. */
-export interface DiffState {
+export interface ChipDiff {
   chip: string;
   /** What the chip holds. */
   read: Uint8Array;
   /** What failed: a verify, or the verify at the end of a write. */
   after: "verify" | "write";
+}
+
+/** A second file the user is comparing the buffer with. It's only ever read. */
+export interface FileDiff {
+  path: string;
+  /** What the file held when it was picked. */
+  read: Uint8Array;
+}
+
+/** What's shown against the buffer, byte by byte. */
+export type DiffState = ChipDiff | FileDiff;
+
+export function isFileDiff(diff: DiffState): diff is FileDiff {
+  return "path" in diff;
+}
+
+/**
+ * What's left of `diff` once the buffer or the chip changes. A read-back was
+ * about the ones before. A file still stands, so several dumps can be held
+ * against one known-good file.
+ */
+function lastingDiff(diff: DiffState | null): DiffState | null {
+  return diff && isFileDiff(diff) ? diff : null;
 }
 
 /**
@@ -470,7 +493,8 @@ export type Action =
   | { type: "op_cancelling" }
   | { type: "op_finished"; outcome: Outcome }
   | { type: "progress"; event: ProgressEvent }
-  | { type: "diff_opened"; diff: DiffState }
+  | { type: "diff_opened"; diff: ChipDiff }
+  | { type: "file_compared"; diff: FileDiff }
   | { type: "diff_closed" }
   | { type: "inspect_started"; bytes: number }
   | { type: "inspect_done"; report: InspectReport; stale: boolean }
@@ -656,7 +680,7 @@ function reduce(state: DeviceState, action: Action): DeviceState {
         fuses: null,
         logicTest: null,
         outcome: null,
-        diff: null,
+        diff: lastingDiff(state.diff),
       };
     }
     case "spi_speed_chosen":
@@ -703,7 +727,7 @@ function reduce(state: DeviceState, action: Action): DeviceState {
         fuses: null,
         logicTest: null,
         outcome: null,
-        diff: null,
+        diff: lastingDiff(state.diff),
       };
 
     case "region_chosen":
@@ -724,7 +748,7 @@ function reduce(state: DeviceState, action: Action): DeviceState {
             ? withRead(state.lastRead, action.source.chip, state.region)
             : state.lastRead,
         fileError: null,
-        diff: null,
+        diff: lastingDiff(state.diff),
         // A scan was of the bytes this replaces.
         inspect: null,
         // The last outcome, and any retry it offers, was about other bytes.
@@ -788,7 +812,7 @@ function reduce(state: DeviceState, action: Action): DeviceState {
           logicTest: null,
           outcome: null,
           confirm: null,
-          diff: null,
+          diff: lastingDiff(state.diff),
         },
         "heading",
         action.heading,
@@ -830,6 +854,8 @@ function reduce(state: DeviceState, action: Action): DeviceState {
         diff: action.diff,
         lastRead: withRead(state.lastRead, action.diff.chip, state.region),
       };
+    case "file_compared":
+      return { ...state, diff: action.diff, fileError: null };
     case "diff_closed":
       return { ...state, diff: null };
 

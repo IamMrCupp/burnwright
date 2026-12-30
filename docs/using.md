@@ -56,6 +56,17 @@ difference marked. Reseat the chip and go again before you trust either one.
 
 ![A failed verify, with the bytes that differ marked](images/verify-differences.png)
 
+### Compare two dumps
+
+**Compare…** in the Buffer panel picks a second file and shows it under the
+buffer: how many bytes differ, in how many places, and buttons to step between
+them. Neither one is changed.
+
+It stays open when you read the next chip, so you can hold a stack of dumps up
+against one known-good file. If the sizes differ, burnwright compares what they
+share and says how much longer one is. It's byte against byte at the same
+offset — data that's been shifted along shows up as all different.
+
 Want to know what you've got? Press **Inspect** —
 [what it finds](inspect.md).
 

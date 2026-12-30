@@ -7,7 +7,13 @@ import {
   type SizeCheck,
 } from "../../lib/device/chip";
 import { fileName, formatByteCount } from "../../lib/device/format";
-import type { BufferState, DiffState, InspectState, Unsaved } from "../../lib/device/state";
+import {
+  isFileDiff,
+  type BufferState,
+  type DiffState,
+  type InspectState,
+  type Unsaved,
+} from "../../lib/device/state";
 import {
   createEditorMemory,
   HexDiffView,
@@ -37,7 +43,7 @@ export interface BufferPanelProps {
   busy: boolean;
   /** A file is being opened or saved: the file buttons wait. */
   fileBusy: boolean;
-  /** The chip's contents after a failed verify, to show against the buffer. */
+  /** The chip's contents after a failed verify, or a second file, to show against the buffer. */
   diff: DiffState | null;
   /** The scan of the buffer for known formats, once one has been asked for. */
   inspect: InspectState | null;
@@ -52,6 +58,8 @@ export interface BufferPanelProps {
   onSaveAs: () => void;
   onEdit: (bytes: Uint8Array, edited: boolean) => void;
   onCloseDiff: () => void;
+  /** Pick a second file to show against the buffer. */
+  onCompare: () => void;
   /** Work out the SHA-256 of the buffer's bytes. */
   onHash: (bytes: Uint8Array) => Promise<string>;
   onInspect: () => void;
@@ -106,6 +114,7 @@ export const BufferPanel = memo(function BufferPanel({
   onSaveAs,
   onEdit,
   onCloseDiff,
+  onCompare,
   onHash,
   onInspect,
   onCancelInspect,
@@ -157,6 +166,14 @@ export const BufferPanel = memo(function BufferPanel({
             </button>
             <button type="button" onClick={onSaveAs} disabled={!buffer || busy || fileBusy}>
               Save as…
+            </button>
+            <button
+              type="button"
+              onClick={onCompare}
+              disabled={!buffer || busy || fileBusy}
+              title="Show where a second file differs from the buffer. Changes neither."
+            >
+              Compare…
             </button>
             {/* A scan touches no chip, so it doesn't wait for an operation. */}
             <button
@@ -246,23 +263,26 @@ export const BufferPanel = memo(function BufferPanel({
       {diff && buffer && (
         <section className="panel diff" aria-label="Differences">
           <div className="panel-bar">
-            <h2>{regionName(diff.chip, region)} against the buffer</h2>
+            <h2>
+              {isFileDiff(diff) ? fileName(diff.path) : regionName(diff.chip, region)} against the
+              buffer
+            </h2>
             <button type="button" onClick={onCloseDiff}>
               Close
             </button>
           </div>
           <p className="hint">
-            What the chip held when it was read back after the failed{" "}
-            {diff.after === "write" ? "write" : "verify"}, with every byte that differs
-            from the buffer marked.
+            {isFileDiff(diff)
+              ? "The file's bytes, with every one that differs from the buffer marked. Bytes are compared at the same offset, so data that's been shifted shows up as all different."
+              : `What the chip held when it was read back after the failed ${diff.after}, with every byte that differs from the buffer marked.`}
           </p>
           <HexDiffView
             a={diff.read}
             b={buffer.bytes}
-            aLabel="Chip"
+            aLabel={isFileDiff(diff) ? "File" : "Chip"}
             bLabel="Buffer"
             height={220}
-            aria-label="Chip bytes that differ from the buffer"
+            aria-label={`${isFileDiff(diff) ? "File" : "Chip"} bytes that differ from the buffer`}
           />
         </section>
       )}
