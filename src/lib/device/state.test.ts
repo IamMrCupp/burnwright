@@ -148,6 +148,7 @@ describe("reducer", () => {
         kind: "write",
         chip: "X",
         overrides: { ignoreChipId: false, ignoreSize: false },
+        backup: "read",
       },
     });
     state = reducer(state, {

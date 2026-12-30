@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createFakeEngine,
+  FAKE_BACKUPS,
   fakeChip,
   type FakeChip,
   type FakeEngineOptions,
@@ -1223,6 +1224,7 @@ describe("operations", () => {
       kind: "write",
       chip: "EEPROM16",
       overrides: { ignoreChipId: false, ignoreSize: false },
+      backup: "last_read",
     });
     expect(state().running).toBeNull();
     expect(fake.calls.some((c) => c.command === "write")).toBe(false);
@@ -1235,6 +1237,7 @@ describe("operations", () => {
       command: "write",
       part: "EEPROM16",
       options: { ignoreChipId: false, ignoreSize: false },
+      backup: "last_read",
     });
 
     controller.run("verify");
@@ -1616,6 +1619,7 @@ describe("chip ID and pin contact", () => {
       kind: "write",
       chip: "FLASH32@SOIC8",
       overrides: { ignoreChipId: true, ignoreSize: false },
+      backup: "read",
     });
     const copy = confirmCopy(state().confirm!, {
       size: bufferSizeCheck(state()),
@@ -1719,7 +1723,7 @@ describe("cancelling", () => {
     await ready("EEPROM16");
     fake.hold();
     controller.run("write");
-    controller.confirm();
+    controller.confirmWithoutBackup();
     expect(state().running?.op).toBe("write");
 
     controller.requestCancel();
@@ -1751,7 +1755,7 @@ describe("cancelling", () => {
     await ready("EEPROM16");
     fake.hold();
     controller.run("erase");
-    controller.confirm();
+    controller.confirmWithoutBackup();
     controller.requestCancel();
     expect(state().confirm).toEqual({ kind: "cancel", op: "erase", chip: "EEPROM16" });
     controller.confirm();
@@ -1770,7 +1774,7 @@ describe("cancelling", () => {
     await ready("EEPROM16");
     fake.hold();
     controller.run("write");
-    controller.confirm();
+    controller.confirmWithoutBackup();
     controller.requestCancel();
     fake.release();
     await idle();
@@ -2193,7 +2197,7 @@ describe("a chip read that isn't in a file", () => {
 describe("closing the window", () => {
   const context = { size: { status: "none" } as const, bufferLength: 16, availability: null };
 
-  /** A write of a saved file to EEPROM16, held before it finishes. */
+  /** A write of a saved file to EEPROM16, past any backup, held before it finishes. */
   async function heldWrite() {
     const made = setup({
       files: { "/image.bin": ramp(16, 0x20) },
@@ -2204,7 +2208,7 @@ describe("closing the window", () => {
     await made.ready("EEPROM16");
     made.fake.hold();
     made.controller.run("write");
-    made.controller.confirm();
+    made.controller.confirmWithoutBackup();
     expect(made.state().running?.op).toBe("write");
     return made;
   }
@@ -2308,7 +2312,7 @@ describe("closing the window", () => {
     await idle();
     fake.hold();
     controller.run("erase");
-    controller.confirm();
+    controller.confirmWithoutBackup();
 
     expect(controller.requestClose()).toBe(false);
     expect(confirmCopy(state().confirm!, context)).toEqual({
@@ -2611,5 +2615,212 @@ describe("what comes back on the next run", () => {
     const third = run(storage, { files });
     await third.controller.bufferRestored;
     expect(notes(third.state())).not.toContain("never saved");
+  });
+});
+
+describe("the backup before a write or erase", () => {
+  const OLD = ramp(16, 0x40);
+
+  /** EEPROM16 in the socket holding `OLD`, and a file to write to it. */
+  async function rig(options: FakeEngineOptions = {}) {
+    const made = setup({
+      files: { "/image.bin": ramp(16) },
+      socket: socketWith("EEPROM16", OLD.slice()),
+      ...options,
+    });
+    made.dialogs.open.mockResolvedValue("/image.bin");
+    await made.controller.openFile();
+    await made.ready("EEPROM16");
+    const plan = () => {
+      const confirm = made.state().confirm;
+      return confirm && "backup" in confirm ? confirm.backup : null;
+    };
+    /** What a write asked for now would do about a backup. */
+    const planned = () => {
+      made.controller.run("write");
+      const found = plan();
+      made.controller.dismissConfirm();
+      return found;
+    };
+    const read = async () => {
+      made.controller.run("read");
+      made.controller.confirm();
+      await made.idle();
+    };
+    const go = async (op: "write" | "erase") => {
+      made.controller.run(op);
+      made.controller.confirm();
+      await made.idle();
+    };
+    const backups = () => Object.values(made.fake.saved);
+    const said = () => made.state().outcome?.details.join(" ") ?? "";
+    return { ...made, planned, read, go, backups, said };
+  }
+
+  it("saves what was on the chip, and says where", async () => {
+    const { go, backups, said, state, fake } = await rig();
+    await go("write");
+    expect(state().outcome?.title).toBe("Wrote EEPROM16");
+    expect(fake.socket?.memory).toEqual(ramp(16));
+    expect(backups()).toEqual([OLD]);
+    expect(said()).toMatch(/backup folder, as chip-EEPROM16-\S+\.bin\.$/);
+    expect(logText(state().log)).toContain(`Backup saved to ${FAKE_BACKUPS}/chip-EEPROM16-`);
+    await go("erase");
+    expect(backups()).toEqual([OLD, ramp(16)]);
+  });
+
+  it("counts a read just done, and saves the chip's bytes and not the edits", async () => {
+    const { go, read, planned, backups, controller, state } = await rig();
+    expect(planned()).toBe("read");
+    await read();
+    expect(planned()).toBe("last_read");
+    const edited = OLD.slice();
+    edited[0] = 0;
+    controller.editBuffer(edited, true);
+    controller.run("write");
+    expect(
+      confirmCopy(state().confirm!, {
+        size: bufferSizeCheck(state()),
+        bufferLength: 16,
+        availability: null,
+      }).paragraphs.join(" "),
+    ).toContain("If you've swapped the chip since, back out and read this one.");
+    controller.dismissConfirm();
+
+    const before = logText(state().log).split("-r -").length;
+    await go("write");
+    expect(logText(state().log).split("-r -").length).toBe(before);
+    expect(backups()).toEqual([OLD]);
+    // It isn't what's on the chip any more.
+    expect(planned()).toBe("read");
+  });
+
+  it("stops counting the read once the chip may be another one", async () => {
+    const { controller, read, planned, ready, idle, fake } = await rig();
+    await read();
+    await controller.detect();
+    expect(planned()).toBe("read");
+
+    await read();
+    await controller.autoDetect(8);
+    controller.closeAuto();
+    expect(planned()).toBe("read");
+
+    await read();
+    controller.selectChip({ name: "EEPROM16", package: null });
+    expect(planned()).toBe("last_read");
+    await ready("FLASH32@SOIC8");
+    await ready("EEPROM16");
+    expect(planned()).toBe("read");
+
+    await read();
+    fake.failNext({ kind: "chip_id_mismatch", message: "x", device_state: null });
+    controller.run("verify");
+    await idle();
+    expect(planned()).toBe("read");
+
+    // Checks that leave the chip as it was don't matter.
+    await read();
+    controller.run("blank_check");
+    await idle();
+    expect(planned()).toBe("last_read");
+  });
+
+  it("goes without one only when told to, and only that once", async () => {
+    const { controller, idle, planned, backups, fake, state, said } = await rig();
+    controller.run("write");
+    controller.confirmWithoutBackup();
+    await idle();
+    expect(last(fake.calls)).toMatchObject({ command: "write", backup: "skip" });
+    expect(backups()).toEqual([]);
+    expect(said()).not.toContain("backup");
+    expect(logText(state().log)).toContain("No backup: you chose to go without.");
+    expect(planned()).toBe("read");
+  });
+
+  it("skips nothing but a write's or an erase's backup", async () => {
+    const { controller, state } = await rig();
+    controller.confirmWithoutBackup();
+    expect(state().running).toBeNull();
+  });
+
+  it("writes nothing when the backup fails, and says how to go on", async () => {
+    const { go, said, state, fake } = await rig();
+    for (const [op, title] of [
+      ["write", "No backup, so nothing was written"],
+      ["erase", "No backup, so nothing was erased"],
+    ] as const) {
+      fake.failBackup({ kind: "minipro", message: "minipro error: Read failed", device_state: null });
+      await go(op);
+      expect(state().outcome).toMatchObject({ tone: "error", title });
+      expect(said()).toContain("Read failed.");
+      expect(said()).toContain("without a backup");
+      expect(fake.socket?.memory).toEqual(OLD);
+    }
+  });
+
+  it("stops the backup without asking: the chip hasn't been touched", async () => {
+    const { controller, state, idle, fake, said } = await rig();
+    fake.hold();
+    controller.run("write");
+    controller.confirm();
+    await soon(() => expect(state().running?.stage).toBe("Reading Code"));
+    expect(state().running?.phase).toBe("backup");
+    controller.requestCancel();
+    expect(state().confirm).toBeNull();
+    fake.release();
+    await idle();
+    expect(state().outcome).toMatchObject({ tone: "warning", title: "Write cancelled" });
+    expect(said()).toBe("Nothing on the chip changed.");
+    expect(fake.socket?.memory).toEqual(OLD);
+  });
+
+  it("names the backup when the write goes wrong after it", async () => {
+    const { go, said, state, fake, backups } = await rig();
+    fake.socket!.writeProtected = true;
+    await go("write");
+    expect(state().outcome?.title).toBe("Write failed verification");
+    expect(said()).toContain("What was on the chip before is in burnwright's backup folder");
+    expect(backups()).toEqual([OLD]);
+  });
+
+  it("makes no file of a blank chip", async () => {
+    const { go, said, backups } = await rig({
+      socket: socketWith("EEPROM16", new Uint8Array(16).fill(0xff)),
+    });
+    await go("write");
+    expect(backups()).toEqual([]);
+    expect(said()).toContain("The chip was blank before, so there's no backup file.");
+  });
+
+  it("opens a backup from its folder and never saves over it", async () => {
+    const { go, controller, dialogs, fake, state } = await rig();
+    await go("write");
+    const [path] = Object.keys(fake.saved);
+    dialogs.open.mockResolvedValue(path);
+    await controller.openBackup();
+    expect(dialogs.open).toHaveBeenLastCalledWith(FAKE_BACKUPS);
+    expect(state().buffer).toMatchObject({ bytes: OLD, path: null, source: { kind: "backup", path } });
+    expect(unsavedBuffer(state().buffer)).toBeNull();
+
+    // However it was opened.
+    await controller.openFile();
+    expect(state().buffer?.source.kind).toBe("backup");
+    controller.editBuffer(ramp(16, 7), true);
+    dialogs.save.mockResolvedValue("/mine.bin");
+    await controller.save();
+    expect(dialogs.save).toHaveBeenCalledTimes(1);
+    expect(fake.saved[path]).toEqual(OLD);
+    expect(state().buffer?.path).toBe("/mine.bin");
+  });
+
+  it("asks before a backup replaces something unsaved", async () => {
+    const { read, controller, state, dialogs } = await rig();
+    await read();
+    dialogs.open.mockClear();
+    await controller.openBackup();
+    expect(state().confirm).toMatchObject({ kind: "replace_buffer", by: "backup" });
+    controller.confirm();
+    await soon(() => expect(dialogs.open).toHaveBeenCalledWith(FAKE_BACKUPS));
   });
 });

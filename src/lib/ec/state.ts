@@ -336,6 +336,9 @@ function applyProgress(state: EcState, event: ProgressEvent): EcState {
         "output",
         `${running?.stage ?? "Stage"}: done`,
       );
+    // Part of a write or erase on the Programmer bench.
+    case "backup":
+      return state;
   }
 }
 

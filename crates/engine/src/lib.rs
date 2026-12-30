@@ -41,7 +41,7 @@ pub use backend::{
     Availability, Backend, BackendId, CancelPolicy, Capabilities, ChipFamily, Identified, OpSet,
     Probe, ProbeInfo, Session, SpiMaster, TargetSpec,
 };
-pub use bench::{BackupReceipt, Bench, SavedBackup, WaiveReason, sha256_hex};
+pub use bench::{BackupReceipt, Bench, ChipRead, SavedBackup, WaiveReason, sha256_hex};
 pub use chips::{
     ChipCatalog, ChipDetail, ChipEntry, ChipInfo, ChipKind, ChipList, ChipMemory, ChipSearch,
     ChipSocket, MemoryUnit, Programmer,
@@ -57,7 +57,7 @@ pub use minipro_backend::MiniproBackend;
 pub use process::{
     CancelHandle, DeviceState, MiniproCommand, MiniproProcess, ProcessError, ProcessOutput,
 };
-pub use progress::{Operation, ProgressEvent, ProgressParser, Stage};
+pub use progress::{BackupStep, Operation, ProgressEvent, ProgressParser, Stage};
 pub use route::{AttachedProgrammer, MiniproBuild, MiniproRoutes};
 
 use std::fmt;

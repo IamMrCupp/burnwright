@@ -22,9 +22,10 @@ const IMAGE_FILTERS = [
 ];
 
 const dialogs: FileDialogs = {
-  open: () =>
+  open: (folder) =>
     open({
-      title: "Open an image",
+      title: folder === undefined ? "Open an image" : "Open a backup",
+      defaultPath: folder,
       multiple: false,
       directory: false,
       filters: IMAGE_FILTERS,

@@ -61,11 +61,9 @@ Want to know what you've got? Press **Inspect** —
 
 ## Write a chip
 
-Read it and save it first, even if you think it's empty.
-
 1. **Open…** the file. burnwright says if its size doesn't match the chip.
-2. **Write**, and confirm. minipro erases the chip first if it needs it, writes,
-   then reads it back to check.
+2. **Write**, and confirm. burnwright saves what's on the chip first. Then
+   minipro erases it if it needs to, writes, and reads it back to check.
 
 ![The question before a write: Write to W25Q32BV@SOIC8? Don't write, or write](images/write-confirm.png)
 
@@ -83,6 +81,25 @@ settings can damage a chip.
 
 What it can't do yet: EEPROM data memory and fuses. It's main (code) memory
 only, which matters most on microcontrollers.
+
+### The backup
+
+Every write and erase starts with one. If it fails, the chip isn't touched.
+
+- **A read you've just done counts**, so the chip isn't read twice — as long as
+  it's the same chip and there's been no detect, **Auto**, write or erase since.
+  burnwright can't tell two chips of the same part apart: swap one for another
+  and you need to read the new one yourself.
+- **A blank chip leaves no file.** There's nothing on it to lose.
+- **Write without a backup** is there for parts that can't be read back. It's
+  asked for each time, never remembered.
+- **It's main memory only.** EEPROM data memory and fuses aren't in it, and the
+  question says so when the chip has data memory.
+
+**Backups…** in the Buffer panel opens the folder, and a backup opens like any
+other file. Save asks where to, so you can't write over one by accident.
+[Where the folder is](ec-backup.md#where-the-backup-goes), and what the file
+names mean. burnwright never deletes them — clearing them out is up to you.
 
 ## The hex editor
 

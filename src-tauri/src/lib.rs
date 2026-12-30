@@ -91,7 +91,8 @@ pub fn run() {
                 let bundled = ops::Bundled::beside(&exe, app.path().resource_dir().ok());
                 app.state::<ops::DeviceOps>().set_bundled(bundled);
             }
-            // Where `engine::Bench` saves a chip's contents: the backups
+            // Where `engine::Bench` saves a chip's contents: before a write
+            // or erase (issue #245), and the backups
             // `session_commands::backup_session` takes (issue #36).
             if let Ok(data) = app.path().app_data_dir() {
                 app.state::<ops::DeviceOps>()
@@ -109,6 +110,7 @@ pub fn run() {
             commands::verify,
             commands::blank_check,
             commands::erase,
+            commands::backup_folder,
             commands::cancel_operation,
             commands::list_chips,
             commands::search_chips,

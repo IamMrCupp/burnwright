@@ -5,6 +5,7 @@ import {
   programmerFromModel,
   type AlgorithmFile,
   type AttachedProgrammer,
+  type BackupChoice,
   type ChipEntry,
   type ChipInfo,
   type ChipSearch,
@@ -156,6 +157,8 @@ export interface ChipState {
 /** Where the buffer's bytes came from. */
 export type BufferSource =
   | { kind: "file"; path: string }
+  /** A file in the backup folder. Save asks where to, so it's never written over. */
+  | { kind: "backup"; path: string }
   | { kind: "chip"; chip: string };
 
 export interface BufferState {
@@ -176,10 +179,11 @@ export interface RunningOp {
   op: OpKind;
   chip: string;
   /**
-   * `readback`: the operation failed verification and the chip is being
-   * read again to show the differences.
+   * `backup`: a write or erase is saving what's on the chip, and hasn't
+   * touched it yet. `readback`: the operation failed verification and the
+   * chip is being read again to show the differences.
    */
-  phase: "main" | "readback";
+  phase: "backup" | "main" | "readback";
   /** minipro's name for the current stage, e.g. "Writing Code". */
   stage: string | null;
   /** 0 to 100, or `null` when minipro hasn't said. */
@@ -200,16 +204,19 @@ export interface Outcome {
   retry: { label: string; overrides: Overrides } | null;
 }
 
+/** Where the backup before a write or erase comes from, unless the user skips it. */
+export type BackupPlan = Exclude<BackupChoice, "skip">;
+
 /** A question the user has to answer before something happens. */
 export type Confirm =
-  | { kind: "write"; chip: string; overrides: Overrides }
-  | { kind: "erase"; chip: string; overrides: Overrides }
+  | { kind: "write"; chip: string; overrides: Overrides; backup: BackupPlan }
+  | { kind: "erase"; chip: string; overrides: Overrides; backup: BackupPlan }
   /** Verify, with a buffer that isn't the chip's size. */
   | { kind: "verify_size"; chip: string; overrides: Overrides }
   /** Stop a running write or erase. */
   | { kind: "cancel"; op: "write" | "erase"; chip: string }
   /** Replace a buffer that holds something no file has. */
-  | { kind: "replace_buffer"; by: "read" | "file"; unsaved: Unsaved; overrides: Overrides }
+  | { kind: "replace_buffer"; by: "read" | "file" | "backup"; unsaved: Unsaved; overrides: Overrides }
   /**
    * Close the window. `stop` is the write or erase that closing would cut
    * short; `unsaved` is what the buffer would lose. At least one is set.
@@ -302,6 +309,12 @@ export interface DeviceState {
    */
   fileBusy: FileBusy | null;
   running: RunningOp | null;
+  /**
+   * The chip the last read was of, while that read can stand as its backup:
+   * same chip, and no detect, Auto, write or erase since. The engine keeps
+   * the bytes, and reads the chip again if it has let them go.
+   */
+  lastRead: string | null;
   outcome: Outcome | null;
   confirm: Confirm | null;
   diff: DiffState | null;
@@ -350,6 +363,7 @@ export function initialState(
     running: null,
     outcome: null,
     confirm: null,
+    lastRead: null,
     diff: null,
     inspect: null,
     log: [],
@@ -389,7 +403,10 @@ export type Action =
   | { type: "file_finished" }
   | { type: "confirm_opened"; confirm: Confirm }
   | { type: "confirm_closed" }
-  | { type: "op_started"; op: OpKind; chip: string; heading: string }
+  /** `backup`: the operation starts with one. */
+  | { type: "op_started"; op: OpKind; chip: string; heading: string; backup?: boolean }
+  /** The chip in the socket may not be the one that was read. */
+  | { type: "last_read_forgotten" }
   | { type: "op_readback" }
   | { type: "op_cancelling" }
   | { type: "op_finished"; outcome: Outcome }
@@ -409,6 +426,7 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
     case "detect_started":
       return {
         ...state,
+        lastRead: null,
         programmer: {
           ...state.programmer,
           status: "detecting",
@@ -528,6 +546,7 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
           auto: null,
           recent: withRecent(state.chip.recent, chip, programmer),
         },
+        lastRead: state.lastRead === chip.name ? state.lastRead : null,
         // Both were about the chip that was selected before.
         outcome: null,
         diff: null,
@@ -536,7 +555,11 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
     case "spi_speed_chosen":
       return { ...state, chip: { ...state.chip, spiSpeed: action.speed } };
     case "auto_started":
-      return { ...state, chip: { ...state.chip, auto: { status: "running", pins: action.pins } } };
+      return {
+        ...state,
+        lastRead: null,
+        chip: { ...state.chip, auto: { status: "running", pins: action.pins } },
+      };
     case "auto_done":
       return {
         ...state,
@@ -567,6 +590,7 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
       return {
         ...state,
         chip: { ...state.chip, selected: null },
+        lastRead: null,
         outcome: null,
         diff: null,
       };
@@ -582,6 +606,7 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
           source: action.source,
           path: action.source.kind === "file" ? action.source.path : null,
         },
+        lastRead: action.source.kind === "chip" ? action.source.chip : state.lastRead,
         fileError: null,
         diff: null,
         // A scan was of the bytes this replaces.
@@ -636,11 +661,15 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
           running: {
             op: action.op,
             chip: action.chip,
-            phase: "main",
+            phase: action.backup ? "backup" : "main",
             stage: null,
             percent: null,
             cancelling: false,
           },
+          lastRead:
+            action.op === "read" || action.op === "write" || action.op === "erase"
+              ? null
+              : state.lastRead,
           outcome: null,
           confirm: null,
           diff: null,
@@ -648,6 +677,8 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
         "heading",
         action.heading,
       );
+    case "last_read_forgotten":
+      return state.lastRead === null ? state : { ...state, lastRead: null };
     case "op_readback":
       if (!state.running) return state;
       return {
@@ -673,7 +704,8 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
       return applyProgress(state, action.event);
 
     case "diff_opened":
-      return { ...state, diff: action.diff };
+      // The read behind it is as good a backup as any other.
+      return { ...state, diff: action.diff, lastRead: action.diff.chip };
     case "diff_closed":
       return { ...state, diff: null };
 
@@ -752,6 +784,27 @@ function applyProgress(state: DeviceState, event: ProgressEvent): DeviceState {
         running ? { ...state, running: { ...running, percent: 100 } } : state,
         "output",
         `${label}: done${took}`,
+      );
+    }
+    case "backup": {
+      const next: DeviceState = running
+        ? {
+            ...state,
+            running: {
+              ...running,
+              phase: event.step === "started" ? "backup" : "main",
+              stage: null,
+              percent: null,
+            },
+          }
+        : state;
+      if (event.step === "started") return next;
+      return appendLog(
+        next,
+        "note",
+        event.step === "saved"
+          ? `Backup saved to ${event.path}`
+          : "The chip read back blank, so there's nothing to back up.",
       );
     }
   }

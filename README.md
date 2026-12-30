@@ -93,7 +93,9 @@ Yes, on what's been tried — and that's still a short list.
 That chip was a W25Q128JV in a SOIC-8 adapter. The T76 reads all 16 MiB of it
 in under 4 seconds; the T48 takes about 21, or 7 at its fastest setting.
 
-**So: reads are safe to try on anything. Keep a backup before you write.**
+**So: reads are safe to try on anything.** Before a write or erase, burnwright
+reads the chip and saves what was on it — copy the ones you care about
+somewhere else.
 Main memory only for now — no EEPROM data memory, no fuses. The Laptop EC bench
 hasn't met a real board yet.
 

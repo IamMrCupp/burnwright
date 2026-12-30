@@ -7,6 +7,11 @@
 // - No operation starts while a file is being opened or saved, and no file
 //   is opened or saved while one runs: the bytes an operation works on are
 //   the ones on screen, and the ones its confirmation described.
+// - Write and Erase save what's on the chip first, and the engine stops if
+//   it can't. Going without a backup is asked for each time, never kept.
+//   A read counts as the backup while nothing since could have changed or
+//   swapped the chip; the confirmation says so.
+// - A backup is never saved over: opened in the buffer, it has no file.
 // - Write and Erase never start without a confirmation that names the chip.
 // - The buffer goes to minipro as it is. When it isn't the chip's size, the
 //   user is told first, and the size check is only turned off on their say.
@@ -28,6 +33,7 @@ import {
   isNoProgrammer,
   mutatesDevice,
   PROGRAMMERS,
+  type BackupChoice,
   type ChipEntry,
   type EngineApi,
   type OperationOptions,
@@ -40,6 +46,7 @@ import { isSizeMismatch } from "./chip";
 import { fingerprint } from "./fingerprint";
 import { fileName, formatByteCount, formatOffset, regionFileName } from "./format";
 import {
+  backupFailureOutcome,
   blankOutcome,
   checkOutcome,
   eraseOutcome,
@@ -47,7 +54,9 @@ import {
   plainMessage,
   readOutcome,
   verifyOutcome,
+  withBackup,
   writeOutcome,
+  type BackupResult,
 } from "./messages";
 import { pathMasker } from "../stream/mask";
 import type { RecentStore } from "./recent";
@@ -70,6 +79,7 @@ import {
   spiSpeedFor,
   unsavedBuffer,
   type Action,
+  type BufferSource,
   type ChipRef,
   type DeviceState,
   type OpKind,
@@ -94,6 +104,7 @@ export type DeviceEngine = Pick<
   | "verify"
   | "blankCheck"
   | "erase"
+  | "backupFolder"
   | "loadImage"
   | "saveImage"
   | "inspectBuffer"
@@ -102,7 +113,8 @@ export type DeviceEngine = Pick<
 
 /** The system's open and save panels. Each resolves to a path, or `null` when the user backs out. */
 export interface FileDialogs {
-  open(): Promise<string | null>;
+  /** `folder` is where to start, when it matters. */
+  open(folder?: string): Promise<string | null>;
   /**
    * `suggested` is a file name or path to start from. `what` is `"region"`
    * when it's part of the buffer being saved, which only ever goes out as
@@ -133,6 +145,12 @@ export const SEARCH_LIMIT = 30;
 
 /** How many `chipInfo` requests run at once to fill in sizes. */
 const LOOKUP_CONCURRENCY = 2;
+
+/** Whether the file `path` is somewhere in `folder`, whichever way the slashes go. */
+function isInside(path: string, folder: string): boolean {
+  const plain = (text: string) => text.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return plain(path).startsWith(`${plain(folder)}/`);
+}
 
 export class DeviceController {
   private state: DeviceState;
@@ -632,31 +650,51 @@ export class DeviceController {
    * Open an image file into the buffer. Asks first when that would lose
    * edits, or a chip read that was never saved.
    */
-  openFile = async (): Promise<void> => {
+  openFile = (): Promise<void> => this.openFrom("file");
+
+  /** `openFile`, starting in the folder backups are saved in. */
+  openBackup = (): Promise<void> => this.openFrom("backup");
+
+  private async openFrom(by: "file" | "backup"): Promise<void> {
     if (this.state.running || this.state.fileBusy) return;
     const unsaved = unsavedBuffer(this.state.buffer);
     if (unsaved) {
       this.dispatch({
         type: "confirm_opened",
-        confirm: { kind: "replace_buffer", by: "file", unsaved, overrides: NO_OVERRIDES },
+        confirm: { kind: "replace_buffer", by, unsaved, overrides: NO_OVERRIDES },
       });
       return;
     }
-    await this.pickAndLoad();
-  };
+    await this.pickAndLoad(by);
+  }
+
+  /** What the buffer is when it's loaded from `path`: a backup is one however it was opened. */
+  private async sourceAt(path: string): Promise<BufferSource> {
+    const folder = await this.engine.backupFolder().catch(() => null);
+    return { kind: folder !== null && isInside(path, folder) ? "backup" : "file", path };
+  }
 
   /**
    * Pick a file and load it. Operations wait from the moment the panel
    * opens until the bytes are in: a load that landed later would swap the
    * buffer under a confirmation or a running write.
    */
-  private async pickAndLoad(): Promise<void> {
+  private async pickAndLoad(by: "file" | "backup" = "file"): Promise<void> {
     if (this.state.running || this.state.fileBusy) return;
     this.dispatch({ type: "file_started", what: "opening" });
     try {
+      let folder: string | undefined;
+      if (by === "backup") {
+        try {
+          folder = await this.engine.backupFolder();
+        } catch (err) {
+          this.fileFailed(`Couldn't open the backup folder: ${plainMessage(err)}`);
+          return;
+        }
+      }
       let path: string | null;
       try {
-        path = await this.dialogs.open();
+        path = await this.dialogs.open(folder);
         // Before anything is said about it: an open that fails names the file.
         pathMasker.remember(path);
       } catch (err) {
@@ -666,7 +704,7 @@ export class DeviceController {
       if (!path) return;
       try {
         const bytes = Uint8Array.from(await this.engine.loadImage(path));
-        this.dispatch({ type: "buffer_loaded", bytes, source: { kind: "file", path } });
+        this.dispatch({ type: "buffer_loaded", bytes, source: await this.sourceAt(path) });
         this.rememberFile(path, bytes);
         this.dispatch({
           type: "logged",
@@ -737,8 +775,9 @@ export class DeviceController {
         });
         return;
       }
+      const source = await this.sourceAt(path);
       if (this.state.buffer) return;
-      this.dispatch({ type: "buffer_loaded", bytes, source: { kind: "file", path } });
+      this.dispatch({ type: "buffer_loaded", bytes, source });
       this.dispatch({
         type: "logged",
         kind: "note",
@@ -870,9 +909,11 @@ export class DeviceController {
     // nothing was lost. Only on a change: not on every keystroke.
     const buffer = this.state.buffer;
     const unsaved = unsavedBuffer(buffer) === "edits";
-    if (unsaved === this.editsNoted || !buffer?.path) return;
+    const path =
+      buffer?.path ?? (buffer?.source.kind === "backup" ? buffer.source.path : null);
+    if (unsaved === this.editsNoted || path === null) return;
     const last = this.settings?.loadLastBuffer() ?? null;
-    if (last?.kind !== "file" || last.path !== buffer.path) return;
+    if (last?.kind !== "file" || last.path !== path) return;
     this.editsNoted = unsaved;
     this.settings?.saveLastBuffer({ ...last, edited: unsaved });
   };
@@ -887,12 +928,13 @@ export class DeviceController {
     if (!operationAvailability(this.state, op).enabled) return;
     const chip = this.state.chip.selected?.name;
     if (!chip) return;
+    const backup = this.state.lastRead === chip ? "last_read" : "read";
     switch (op) {
       case "write":
-        this.dispatch({ type: "confirm_opened", confirm: { kind: "write", chip, overrides } });
+        this.dispatch({ type: "confirm_opened", confirm: { kind: "write", chip, overrides, backup } });
         return;
       case "erase":
-        this.dispatch({ type: "confirm_opened", confirm: { kind: "erase", chip, overrides } });
+        this.dispatch({ type: "confirm_opened", confirm: { kind: "erase", chip, overrides, backup } });
         return;
       case "verify":
         if (isSizeMismatch(bufferSizeCheck(this.state)) && !overrides.ignoreSize) {
@@ -927,7 +969,15 @@ export class DeviceController {
   };
 
   /** The user said yes to the open confirmation. */
-  confirm = (): void => {
+  confirm = (): void => this.goAhead(false);
+
+  /** The user said yes to a write or erase, and no to its backup. */
+  confirmWithoutBackup = (): void => {
+    const kind = this.state.confirm?.kind;
+    if (kind === "write" || kind === "erase") this.goAhead(true);
+  };
+
+  private goAhead(skipBackup: boolean): void {
     const confirm = this.state.confirm;
     if (!confirm) return;
     switch (confirm.kind) {
@@ -937,11 +987,11 @@ export class DeviceController {
         const overrides = isSizeMismatch(bufferSizeCheck(this.state))
           ? { ...confirm.overrides, ignoreSize: true }
           : confirm.overrides;
-        void this.start("write", overrides);
+        void this.start("write", overrides, skipBackup ? "skip" : confirm.backup);
         return;
       }
       case "erase":
-        void this.start("erase", confirm.overrides);
+        void this.start("erase", confirm.overrides, skipBackup ? "skip" : confirm.backup);
         return;
       case "verify_size":
         void this.start("verify", { ...confirm.overrides, ignoreSize: true });
@@ -952,14 +1002,14 @@ export class DeviceController {
       case "replace_buffer":
         this.dispatch({ type: "confirm_closed" });
         if (confirm.by === "read") void this.start("read", confirm.overrides);
-        else void this.pickAndLoad();
+        else void this.pickAndLoad(confirm.by);
         return;
       case "close":
         this.dispatch({ type: "confirm_closed" });
         this.stopAndClose();
         return;
     }
-  };
+  }
 
   /** The user backed out of the open confirmation. */
   dismissConfirm = (): void => {
@@ -1039,7 +1089,12 @@ export class DeviceController {
     this.abort.abort();
   }
 
-  private async start(op: OpKind, overrides: Overrides): Promise<void> {
+  /** `backup` is for a write or erase: what to do about one first. */
+  private async start(
+    op: OpKind,
+    overrides: Overrides,
+    backup: BackupChoice = "read",
+  ): Promise<void> {
     const info = selectedInfo(this.state);
     const chip = this.state.chip.selected?.name;
     if (!operationAvailability(this.state, op).enabled || !info || !chip) {
@@ -1049,10 +1104,29 @@ export class DeviceController {
     const image = this.state.buffer?.bytes ?? new Uint8Array();
     const abort = new AbortController();
     this.abort = abort;
-    this.dispatch({ type: "op_started", op, chip, heading: `${OP_LABELS[op]} ${chip}` });
+    const changes = op === "write" || op === "erase";
+    this.dispatch({
+      type: "op_started",
+      op,
+      chip,
+      heading: `${OP_LABELS[op]} ${chip}`,
+      backup: changes && backup !== "skip",
+    });
+    if (changes && backup === "skip") {
+      this.dispatch({ type: "logged", kind: "note", text: "No backup: you chose to go without." });
+    }
+    // Where the backup went, for whatever the outcome turns out to be.
+    let saved: BackupResult = null;
 
     const options: OperationOptions = {
-      onProgress: this.onProgress,
+      onProgress: (event) => {
+        if (event.type === "backup" && event.step !== "started") {
+          // Before the log names it.
+          if (event.step === "saved") pathMasker.remember(event.path);
+          saved = event;
+        }
+        this.onProgress(event);
+      },
       signal: abort.signal,
       ignoreChipId: overrides.ignoreChipId,
       ignoreSize: overrides.ignoreSize,
@@ -1078,12 +1152,12 @@ export class DeviceController {
           outcome = blankOutcome(chip, await this.engine.blankCheck(chip, options));
           break;
         case "erase":
-          await this.engine.erase(chip, options);
-          outcome = eraseOutcome(chip);
+          await this.engine.erase(chip, { ...options, backup });
+          outcome = eraseOutcome(chip, saved);
           break;
         case "write":
-          await this.engine.write(chip, "code", image, options);
-          outcome = writeOutcome(chip, image.length, overrides);
+          await this.engine.write(chip, "code", image, { ...options, backup });
+          outcome = writeOutcome(chip, image.length, overrides, saved);
           break;
         case "check": {
           // Only the TL866II+ can test pin contact. The T76's minipro has the
@@ -1098,14 +1172,16 @@ export class DeviceController {
         }
       }
     } catch (err) {
-      outcome = failureOutcome(
-        op,
-        chip,
-        err,
-        overrides,
-        this.state.programmer.device?.programmer ?? null,
-      );
+      const programmer = this.state.programmer.device?.programmer ?? null;
+      outcome =
+        changes && this.state.running?.phase === "backup"
+          ? backupFailureOutcome(op, chip, err, overrides, programmer)
+          : withBackup(failureOutcome(op, chip, err, overrides, programmer), saved);
       lostProgrammer = isNoProgrammer(err);
+      // Another chip in the socket, or no telling: an earlier read isn't of it.
+      if (lostProgrammer || (isEngineError(err) && err.kind === "chip_id_mismatch")) {
+        this.dispatch({ type: "last_read_forgotten" });
+      }
       // The file went missing, or was never there: let the panel say so too.
       if (
         isEngineError(err) &&

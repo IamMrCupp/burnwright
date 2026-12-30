@@ -29,6 +29,8 @@ export interface BufferPanelProps {
   /** Holds the editor's edits, undo history and cursor while this panel is off screen. */
   editorMemory?: EditorMemory;
   onOpen: () => void;
+  /** Open one of the backups taken before a write or erase. */
+  onOpenBackup: () => void;
   onSave: () => void;
   onSaveAs: () => void;
   onEdit: (bytes: Uint8Array, edited: boolean) => void;
@@ -46,7 +48,14 @@ export interface BufferPanelProps {
 
 function describeSource(buffer: BufferState): string {
   if (buffer.path) return fileName(buffer.path);
-  return buffer.source.kind === "chip" ? `Read from ${buffer.source.chip}` : "Untitled";
+  switch (buffer.source.kind) {
+    case "chip":
+      return `Read from ${buffer.source.chip}`;
+    case "backup":
+      return `Backup: ${fileName(buffer.source.path)}`;
+    case "file":
+      return "Untitled";
+  }
 }
 
 /**
@@ -67,6 +76,7 @@ export const BufferPanel = memo(function BufferPanel({
   coverStrings = false,
   editorMemory,
   onOpen,
+  onOpenBackup,
   onSave,
   onSaveAs,
   onEdit,
@@ -106,6 +116,14 @@ export const BufferPanel = memo(function BufferPanel({
           <div className="buffer-actions">
             <button type="button" onClick={onOpen} disabled={busy || fileBusy}>
               Open…
+            </button>
+            <button
+              type="button"
+              onClick={onOpenBackup}
+              disabled={busy || fileBusy}
+              title="Open a backup burnwright saved before a write or erase"
+            >
+              Backups…
             </button>
             <button type="button" onClick={onSave} disabled={!buffer || busy || fileBusy}>
               Save

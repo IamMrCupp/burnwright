@@ -532,12 +532,17 @@ describe("the whole flow", () => {
     click("Erase");
     const dialog = screen.getByRole("alertdialog", { name: "Erase EEPROM16?" });
     const stay = within(dialog).getByRole("button", { name: "Don't erase" });
+    const bare = within(dialog).getByRole("button", { name: "Erase without a backup" });
     const go = within(dialog).getByRole("button", { name: "Erase EEPROM16" });
     expect(stay).toHaveFocus();
-    fireEvent.keyDown(dialog, { key: "Tab" });
-    expect(go).toHaveFocus();
-    fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
-    expect(stay).toHaveFocus();
+    for (const next of [bare, go, stay]) {
+      fireEvent.keyDown(dialog, { key: "Tab" });
+      expect(next).toHaveFocus();
+    }
+    for (const next of [go, bare, stay]) {
+      fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+      expect(next).toHaveFocus();
+    }
     fireEvent.click(stay);
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
@@ -549,7 +554,7 @@ describe("the whole flow", () => {
     // By keyboard: Erase has the focus, the dialog takes it and gives it back.
     button("Erase").focus();
     click("Erase");
-    fireEvent.click(screen.getByRole("button", { name: "Erase EEPROM16" }));
+    fireEvent.click(screen.getByRole("button", { name: "Erase without a backup" }));
     // Erase is disabled while it runs, so the focus goes to the way out.
     expect(button("Erase")).toBeDisabled();
     expect(button("Cancel")).toHaveFocus();
@@ -623,7 +628,7 @@ describe("the whole flow", () => {
     await openFile(dialogs, "/image.bin");
     fake.hold();
     click("Write");
-    fireEvent.click(screen.getByRole("button", { name: "Write EEPROM16" }));
+    fireEvent.click(screen.getByRole("button", { name: "Write without a backup" }));
     await screen.findByText(/^Write EEPROM16: /);
 
     click("Cancel");
@@ -638,6 +643,34 @@ describe("the whole flow", () => {
     expect(alert).toHaveTextContent(
       "EEPROM16 may be half-programmed. Erase it or write it again before trusting what's on it.",
     );
+  });
+
+  it("backs the chip up before a write, says so, and opens the backup again", async () => {
+    const { fake, dialogs } = setup({
+      files: { "/image.bin": ramp(16, 1) },
+      socket: { chip: "EEPROM16", memory: ramp(16, 0x40) },
+    });
+    await pick("EEPROM16");
+    await openFile(dialogs, "/image.bin");
+    fake.hold();
+    click("Write");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "burnwright reads the chip and saves a backup first. If that fails, nothing is written.",
+    );
+    click("Write EEPROM16");
+    expect(
+      await within(operations()).findByText("Backing up EEPROM16 first: Reading Code"),
+    ).toBeInTheDocument();
+    act(() => fake.release());
+    expect(await outcome("Wrote EEPROM16")).toHaveTextContent(
+      /What was on the chip before is in burnwright's backup folder, as chip-EEPROM16-\S+\.bin\./,
+    );
+
+    const [path] = Object.keys(fake.saved);
+    dialogs.open.mockResolvedValue(path);
+    click("Backups…");
+    const buffer = screen.getByRole("region", { name: "Buffer" });
+    expect(await within(buffer).findByText(/^Backup: chip-EEPROM16-/)).toBeInTheDocument();
   });
 
   it("opens the differences after a failed verify", async () => {

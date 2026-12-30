@@ -24,8 +24,8 @@ const HINTS: Record<OpKind, string> = {
   verify: "Compare the chip with the buffer",
   blank_check: "Check that the chip is erased",
   check: "Read the chip's ID and, on a TL866II+, test pin contact. Changes nothing.",
-  erase: "Erase the chip. Asks first.",
-  write: "Write the buffer to the chip. Asks first.",
+  erase: "Erase the chip. Asks first, and takes a backup.",
+  write: "Write the buffer to the chip. Asks first, and takes a backup.",
 };
 
 export interface OperationsPanelProps {
@@ -43,6 +43,9 @@ export interface OperationsPanelProps {
 function progressLabel(running: RunningOp): string {
   if (running.phase === "readback") {
     return `Reading ${running.chip} back to show the differences${running.stage ? `: ${running.stage}` : ""}`;
+  }
+  if (running.phase === "backup") {
+    return `Backing up ${running.chip} first${running.stage ? `: ${running.stage}` : ""}`;
   }
   return `${OP_LABELS[running.op]} ${running.chip}: ${running.stage ?? "starting"}`;
 }
