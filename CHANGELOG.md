@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.1](https://github.com/IamMrCupp/burnwright/compare/v0.37.0...v0.37.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **buffer:** don't blank the window when the difference being viewed goes away ([#265](https://github.com/IamMrCupp/burnwright/issues/265)) ([230b644](https://github.com/IamMrCupp/burnwright/commit/230b6444f0256cc4cf16c24b27f0f9a51cff6486))
+
 ## [0.37.0](https://github.com/IamMrCupp/burnwright/compare/v0.36.0...v0.37.0) (2026-12-30)
 
 
