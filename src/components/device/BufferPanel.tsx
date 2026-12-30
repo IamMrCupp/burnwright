@@ -1,13 +1,30 @@
-import { memo, useCallback, useRef, type ReactNode } from "react";
-import { isSizeMismatch, sizeCheckText, type SizeCheck } from "../../lib/device/chip";
+import { memo, useCallback, useRef, useState, type ReactNode } from "react";
+import {
+  isSizeMismatch,
+  regionName,
+  sizeCheckText,
+  type Region,
+  type SizeCheck,
+} from "../../lib/device/chip";
 import { fileName, formatByteCount } from "../../lib/device/format";
 import type { BufferState, DiffState, InspectState, Unsaved } from "../../lib/device/state";
-import { HexDiffView, HexEditor, type EditorMemory, type HexEditorHandle } from "../hexview";
+import {
+  createEditorMemory,
+  HexDiffView,
+  HexEditor,
+  type EditorMemory,
+  type HexEditorHandle,
+} from "../hexview";
 import { BufferHash } from "./BufferHash";
 import { InspectPanel } from "./InspectPanel";
 
 export interface BufferPanelProps {
   buffer: BufferState | null;
+  /** The memory the buffer is for. */
+  region?: Region;
+  /** The chip has EEPROM too, so there's a choice of memory. */
+  hasEeprom?: boolean;
+  onRegion?: (region: Region) => void;
   /** What the buffer holds that isn't in a file, if anything. */
   unsaved: Unsaved | null;
   /** How the buffer compares with the selected chip. */
@@ -46,6 +63,11 @@ export interface BufferPanelProps {
   grip?: ReactNode;
 }
 
+const REGIONS: readonly { id: Region; label: string }[] = [
+  { id: "code", label: "Program" },
+  { id: "data", label: "EEPROM" },
+];
+
 function describeSource(buffer: BufferState): string {
   if (buffer.path) return fileName(buffer.path);
   switch (buffer.source.kind) {
@@ -65,6 +87,9 @@ function describeSource(buffer: BufferState): string {
  */
 export const BufferPanel = memo(function BufferPanel({
   buffer,
+  region = "code",
+  hasEeprom = false,
+  onRegion,
   unsaved,
   size,
   chip,
@@ -102,7 +127,9 @@ export const BufferPanel = memo(function BufferPanel({
     },
     [length],
   );
-  const sizeLine = chip ? sizeCheckText(size, chip) : null;
+  const sizeLine = chip ? sizeCheckText(size, regionName(chip, region)) : null;
+  // Both memories' edits outlive a switch, even with nobody else holding them.
+  const [ownMemory] = useState(createEditorMemory);
   const mismatch = isSizeMismatch(size);
 
   return (
@@ -143,6 +170,26 @@ export const BufferPanel = memo(function BufferPanel({
           </div>
         </div>
 
+        {hasEeprom && (
+          <div className="buffer-regions" role="group" aria-label="Memory">
+            {REGIONS.map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={region === id}
+                disabled={busy || fileBusy}
+                onClick={() => onRegion?.(id)}
+              >
+                {label}
+              </button>
+            ))}
+            <span className="hint hint-extra">
+              Read, Verify and Write work on this memory. Blank check and Erase are for the whole
+              chip.
+            </span>
+          </div>
+        )}
+
         {fileError && (
           <p className="notice notice-error" role="alert">
             {fileError}
@@ -179,10 +226,11 @@ export const BufferPanel = memo(function BufferPanel({
               </p>
             )}
             <HexEditor
+              key={region}
               ref={editor}
               data={buffer.original}
               onChange={onChange}
-              memory={editorMemory}
+              memory={editorMemory ?? ownMemory}
               readOnly={busy}
               height="auto"
               aria-label="Buffer bytes"
@@ -198,7 +246,7 @@ export const BufferPanel = memo(function BufferPanel({
       {diff && buffer && (
         <section className="panel diff" aria-label="Differences">
           <div className="panel-bar">
-            <h2>{diff.chip} against the buffer</h2>
+            <h2>{regionName(diff.chip, region)} against the buffer</h2>
             <button type="button" onClick={onCloseDiff}>
               Close
             </button>

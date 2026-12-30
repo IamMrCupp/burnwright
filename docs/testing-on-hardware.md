@@ -29,10 +29,10 @@ What's been tried so far is in [tested-hardware.md](tested-hardware.md).
 
 - A TL866A/CS, TL866II+, T48, T56 or T76. A [T56](t56.md#the-algorithm-file)
   or [T76](t76.md#the-algorithm-file) needs its algorithm file first.
-- A chip. burnwright reads and writes main (code) memory only for now: no
-  EEPROM data memory, no fuses. Plain memory parts make the cleanest test: a
-  25-series SPI flash, a 24C I2C EEPROM, a 28C parallel EEPROM, a 39SF or 29F
-  flash.
+- A chip. Plain memory parts make the cleanest test: a 25-series SPI flash, a
+  24C I2C EEPROM, a 28C parallel EEPROM, a 39SF or 29F flash. A microcontroller
+  with [EEPROM](using.md#a-microcontrollers-eeprom) is worth a report too:
+  nobody's tried one yet. Fuses aren't supported.
 - A second tool you trust, to compare against: Xgpro, or the `minipro` command
   line.
 - burnwright from the

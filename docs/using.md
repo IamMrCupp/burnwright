@@ -79,8 +79,30 @@ part you picked, or a file that's the wrong size, halts the operation before
 it starts. You can carry on anyway. It's rarely the right call: the wrong
 settings can damage a chip.
 
-What it can't do yet: EEPROM data memory and fuses. It's main (code) memory
-only, which matters most on microcontrollers.
+What it can't do yet: fuses and lock bits.
+
+### A microcontroller's EEPROM
+
+Pick a microcontroller with EEPROM and the Buffer panel gets two buttons,
+**Program** and **EEPROM**. Each has a buffer of its own, and **Read**,
+**Verify** and **Write** work on the one that's showing. **Blank check** and
+**Erase** are for the whole chip.
+
+The order matters — **write the program first, then the EEPROM.** minipro
+erases the whole chip before it writes a program, and that usually takes the
+EEPROM with it. Writing the EEPROM doesn't erase anything, so the program
+stays put.
+
+Some chips may refuse to rewrite EEPROM without an erase. burnwright reads it
+back after every write, so you'd see it fail: erase the chip, write the
+program, then write the EEPROM.
+
+Flash chips and eMMCs don't get the buttons, even where minipro lists extra
+memory for them. On those it's one-time registers — a write there is permanent
+— so burnwright leaves it alone.
+
+None of this has met a real microcontroller yet. If you try it, use one you
+can afford to lose and [say how it went](testing-on-hardware.md).
 
 ### The backup
 
@@ -93,8 +115,9 @@ Every write and erase starts with one. If it fails, the chip isn't touched.
 - **A blank chip leaves no file.** There's nothing on it to lose.
 - **Write without a backup** is there for parts that can't be read back. It's
   asked for each time, never remembered.
-- **It's main memory only.** EEPROM data memory and fuses aren't in it, and the
-  question says so when the chip has data memory.
+- **It covers what's about to change.** Writing a program or erasing backs up a
+  microcontroller's EEPROM too, as a second file ending in `-data.bin`. Writing
+  the EEPROM backs up just that. Fuses aren't in it.
 
 **Backups…** in the Buffer panel opens the folder, and a backup opens like any
 other file. Save asks where to, so you can't write over one by accident.

@@ -109,6 +109,21 @@ from `PATH`, the speed is left to it and the log says so. The other
 programmers 0.7.4 drives take no notice of the option, so it isn't sent for
 them.
 
+## EEPROM
+
+minipro calls it data memory (`-c data`). Two things about it aren't obvious:
+
+- **A write erases the whole chip first**, whichever memory it's for
+  (`write_page_file()` in `src/main.c`, both builds). So an EEPROM write runs
+  with `-e`, which skips the erase, and a program write backs up the EEPROM it's
+  about to lose.
+- **"Data memory" isn't always EEPROM.** `-d` prints every extra memory as
+  "+ n Bytes": EEPROM on a microcontroller, one-time registers on a flash chip,
+  card registers on an eMMC. The protocol number tells them apart, so
+  burnwright has a list of the ones that are microcontrollers with EEPROM
+  (`EEPROM_PROTOCOLS` in `crates/engine/src/chips.rs`). A test checks it against
+  both `infoic.xml` files.
+
 ## The algorithm file
 
 The T56 and T76 are FPGA-based and hold no bitstreams. At the start of every

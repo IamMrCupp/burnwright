@@ -72,12 +72,14 @@ export interface EditorMemory {
   keep(state: EditorState): void;
 }
 
+/** Holds the last two buffers' states: a chip's program and its EEPROM. */
 export function createEditorMemory(): EditorMemory {
-  let kept: EditorState | null = null;
+  let kept: EditorState[] = [];
   return {
-    recall: (data) => (kept?.edit.original === data ? kept : null),
+    recall: (data) => kept.find((state) => state.edit.original === data) ?? null,
     keep: (state) => {
-      kept = state;
+      const others = kept.filter((other) => other.edit.original !== state.edit.original);
+      kept = [state, ...others].slice(0, 2);
     },
   };
 }

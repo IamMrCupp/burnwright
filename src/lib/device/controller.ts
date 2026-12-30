@@ -44,7 +44,7 @@ import {
   type SpiPins,
   type SpiSpeed,
 } from "../engine";
-import { isSizeMismatch } from "./chip";
+import { isSizeMismatch, regionName, type Region } from "./chip";
 import { fingerprint } from "./fingerprint";
 import { fileName, formatByteCount, formatOffset, regionFileName } from "./format";
 import {
@@ -68,6 +68,8 @@ import {
   attachedLabel,
   autoAvailability,
   autoSummary,
+  backupPlan,
+  bufferOf,
   bufferSizeCheck,
   detectedAlgorithmUser,
   initialState,
@@ -77,12 +79,14 @@ import {
   OP_LABELS,
   operationAvailability,
   reducer,
+  selectedEeprom,
   selectedInfo,
   spiSpeedFor,
   unsavedBuffer,
   type Action,
   type BufferSource,
   type ChipRef,
+  type Confirm,
   type DeviceState,
   type OpKind,
   type Outcome,
@@ -735,8 +739,22 @@ export class DeviceController {
     }
   }
 
-  /** Remember the file the buffer's bytes are in, for the next run. */
+  /**
+   * Show the buffer for the chip's program or its EEPROM. Read, verify and
+   * write then work on that memory. Neither buffer loses anything.
+   */
+  chooseRegion = (region: Region): void => {
+    if (this.state.running || this.state.fileBusy) return;
+    if (region === "data" && selectedEeprom(this.state) === null) return;
+    this.dispatch({ type: "region_chosen", region });
+  };
+
+  /**
+   * Remember the file the buffer's bytes are in, for the next run. Only the
+   * program's: the next run starts there, with no chip picked yet.
+   */
   private rememberFile(path: string, bytes: Uint8Array): void {
+    if (this.state.region === "data") return;
     this.editsNoted = false;
     this.settings?.saveLastBuffer({
       kind: "file",
@@ -825,7 +843,8 @@ export class DeviceController {
       if (!path) {
         const chip = this.state.chip.selected?.name ?? "image";
         const suggested =
-          this.state.buffer.path ?? `${chip.replace(/[^A-Za-z0-9._-]+/g, "_")}.bin`;
+          this.state.buffer.path ??
+          `${chip.replace(/[^A-Za-z0-9._-]+/g, "_")}${this.state.region === "data" ? "-eeprom" : ""}.bin`;
         try {
           path = await this.dialogs.save(suggested);
           pathMasker.remember(path);
@@ -920,6 +939,7 @@ export class DeviceController {
   /** The hex editor changed the buffer. */
   editBuffer = (bytes: Uint8Array, edited: boolean): void => {
     this.dispatch({ type: "buffer_edited", bytes, edited });
+    if (this.state.region === "data") return;
     // Mark the remembered file when the buffer stops matching it, so the
     // next run says the edits weren't kept instead of reopening it as if
     // nothing was lost. Only on a change: not on every keystroke.
@@ -944,19 +964,19 @@ export class DeviceController {
     if (!operationAvailability(this.state, op).enabled) return;
     const chip = this.state.chip.selected?.name;
     if (!chip) return;
-    const backup = this.state.lastRead === chip ? "last_read" : "read";
+    const { region } = this.state;
     switch (op) {
       case "write":
-        this.dispatch({ type: "confirm_opened", confirm: { kind: "write", chip, overrides, backup } });
+        this.dispatch({ type: "confirm_opened", confirm: { kind: "write", chip, region, overrides, backup: backupPlan(this.state, op) } });
         return;
       case "erase":
-        this.dispatch({ type: "confirm_opened", confirm: { kind: "erase", chip, overrides, backup } });
+        this.dispatch({ type: "confirm_opened", confirm: { kind: "erase", chip, overrides, backup: backupPlan(this.state, op) } });
         return;
       case "verify":
         if (isSizeMismatch(bufferSizeCheck(this.state)) && !overrides.ignoreSize) {
           this.dispatch({
             type: "confirm_opened",
-            confirm: { kind: "verify_size", chip, overrides },
+            confirm: { kind: "verify_size", chip, region, overrides },
           });
           return;
         }
@@ -1040,7 +1060,12 @@ export class DeviceController {
     if (running.phase === "main" && mutatesDevice(op)) {
       this.dispatch({
         type: "confirm_opened",
-        confirm: { kind: "cancel", op: running.op as "write" | "erase", chip: running.chip },
+        confirm: {
+          kind: "cancel",
+          op: running.op as "write" | "erase",
+          chip: running.chip,
+          region: running.region,
+        },
       });
       return;
     }
@@ -1060,16 +1085,24 @@ export class DeviceController {
     // Asked again while an operation is being stopped: it isn't stopping,
     // and the user must still be able to leave.
     if (this.closeWhenStopped) return true;
-    const stop = mutatingOp(this.state);
-    const unsaved = unsavedBuffer(this.state.buffer);
-    if (stop || unsaved) {
-      this.dispatch({ type: "confirm_opened", confirm: { kind: "close", stop, unsaved } });
+    const question = this.closeQuestion();
+    if (question) {
+      this.dispatch({ type: "confirm_opened", confirm: question });
       return false;
     }
     if (!this.state.running) return true;
     this.stopAndClose();
     return false;
   };
+
+  /** What closing now would cut short or lose, in either memory's buffer. */
+  private closeQuestion(): Confirm | null {
+    const stop = mutatingOp(this.state);
+    const unsaved = unsavedBuffer(bufferOf(this.state, "code"));
+    const eeprom = unsavedBuffer(bufferOf(this.state, "data"));
+    if (!stop && !unsaved && !eeprom) return null;
+    return { kind: "close", stop, unsaved, ...(eeprom && { eeprom }) };
+  }
 
   /** Close the window, after stopping whatever is running. */
   private stopAndClose(): void {
@@ -1087,10 +1120,9 @@ export class DeviceController {
    */
   private refreshCloseQuestion(): void {
     if (this.state.confirm?.kind !== "close") return;
-    const stop = mutatingOp(this.state);
-    const unsaved = unsavedBuffer(this.state.buffer);
-    if (stop || unsaved) {
-      this.dispatch({ type: "confirm_opened", confirm: { kind: "close", stop, unsaved } });
+    const question = this.closeQuestion();
+    if (question) {
+      this.dispatch({ type: "confirm_opened", confirm: question });
     } else {
       this.dispatch({ type: "confirm_closed" });
     }
@@ -1118,6 +1150,10 @@ export class DeviceController {
       return;
     }
     const image = this.state.buffer?.bytes ?? new Uint8Array();
+    // Blank check, erase and the chip check are about the whole chip.
+    const region =
+      op === "read" || op === "verify" || op === "write" ? this.state.region : "code";
+    const name = regionName(chip, region);
     const abort = new AbortController();
     this.abort = abort;
     const changes = op === "write" || op === "erase";
@@ -1125,7 +1161,8 @@ export class DeviceController {
       type: "op_started",
       op,
       chip,
-      heading: `${OP_LABELS[op]} ${chip}`,
+      region,
+      heading: `${OP_LABELS[op]} ${name}`,
       backup: changes && backup !== "skip",
     });
     if (changes && backup === "skip") {
@@ -1139,7 +1176,7 @@ export class DeviceController {
         if (event.type === "backup" && event.step !== "started") {
           // Before the log names it.
           if (event.step === "saved") pathMasker.remember(event.path);
-          saved = event;
+          saved = [...(saved ?? []), ...(event.step === "saved" ? [event] : [])];
         }
         this.onProgress(event);
       },
@@ -1153,16 +1190,20 @@ export class DeviceController {
     try {
       switch (op) {
         case "read": {
-          const bytes = Uint8Array.from(await this.engine.read(chip, "code", options));
+          const bytes = Uint8Array.from(await this.engine.read(chip, region, options));
           this.dispatch({ type: "buffer_loaded", bytes, source: { kind: "chip", chip } });
           // Last run's file isn't what's on screen any more.
-          this.settings?.saveLastBuffer({ kind: "unsaved_read", chip });
-          outcome = readOutcome(chip, bytes.length, info.memory?.bytes ?? null);
+          if (region === "code") this.settings?.saveLastBuffer({ kind: "unsaved_read", chip });
+          outcome = readOutcome(
+            name,
+            bytes.length,
+            region === "data" ? info.eeprom : (info.memory?.bytes ?? null),
+          );
           break;
         }
         case "verify":
-          await this.engine.verify(chip, "code", image, options);
-          outcome = verifyOutcome(chip, overrides);
+          await this.engine.verify(chip, region, image, options);
+          outcome = verifyOutcome(name, overrides);
           break;
         case "blank_check":
           outcome = blankOutcome(chip, await this.engine.blankCheck(chip, options));
@@ -1172,8 +1213,8 @@ export class DeviceController {
           outcome = eraseOutcome(chip, saved);
           break;
         case "write":
-          await this.engine.write(chip, "code", image, { ...options, backup });
-          outcome = writeOutcome(chip, image.length, overrides, saved);
+          await this.engine.write(chip, region, image, { ...options, backup });
+          outcome = writeOutcome(name, image.length, overrides, saved);
           break;
         case "check": {
           // Only the TL866II+ can test pin contact. The T76's minipro has the
@@ -1192,10 +1233,15 @@ export class DeviceController {
       outcome =
         changes && this.state.running?.phase === "backup"
           ? backupFailureOutcome(op, chip, err, overrides, programmer)
-          : withBackup(failureOutcome(op, chip, err, overrides, programmer), saved);
+          : withBackup(failureOutcome(op, name, err, overrides, programmer, region), saved);
       lostProgrammer = isNoProgrammer(err);
       // Another chip in the socket, or no telling: an earlier read isn't of it.
-      if (lostProgrammer || (isEngineError(err) && err.kind === "chip_id_mismatch")) {
+      // A read that failed takes the ones before it along, in the engine too.
+      if (
+        op === "read" ||
+        lostProgrammer ||
+        (isEngineError(err) && err.kind === "chip_id_mismatch")
+      ) {
         this.dispatch({ type: "last_read_forgotten" });
       }
       // The file went missing, or was never there: let the panel say so too.
@@ -1210,7 +1256,7 @@ export class DeviceController {
         isEngineError(err) &&
         err.kind === "verify_failed"
       ) {
-        outcome = await this.readBack(op, chip, outcome, options);
+        outcome = await this.readBack(op, chip, region, outcome, options);
       }
     }
     this.abort = null;
@@ -1239,6 +1285,7 @@ export class DeviceController {
   private async readBack(
     op: "verify" | "write",
     chip: string,
+    region: Region,
     outcome: Outcome,
     options: OperationOptions,
   ): Promise<Outcome> {
@@ -1251,7 +1298,7 @@ export class DeviceController {
     });
     try {
       const read = Uint8Array.from(
-        await this.engine.read(chip, "code", {
+        await this.engine.read(chip, region, {
           onProgress: options.onProgress,
           signal: options.signal,
           ignoreChipId: options.ignoreChipId,
@@ -1264,6 +1311,7 @@ export class DeviceController {
         details: [...outcome.details, "The differences are shown under the buffer."],
       };
     } catch (err) {
+      this.dispatch({ type: "last_read_forgotten" });
       const why =
         isEngineError(err) && err.kind === "cancelled"
           ? "The read-back was cancelled, so the differences aren't shown."

@@ -20,7 +20,7 @@ import {
   type SpiPins,
   type SpiSpeed,
 } from "../engine";
-import { checkSize, chipListOf, T76_PLACEMENT, type SizeCheck } from "./chip";
+import { checkSize, chipListOf, T76_PLACEMENT, type Region, type SizeCheck } from "./chip";
 
 /** What the screen can do to a chip. `check` is the ID and pin-contact test. */
 export type OpKind = "read" | "verify" | "blank_check" | "erase" | "write" | "check";
@@ -188,6 +188,8 @@ export interface RunningOp {
   phase: "backup" | "main" | "readback";
   /** minipro's name for the current stage, e.g. "Writing Code". */
   stage: string | null;
+  /** The memory a read, verify or write is on. */
+  region: Region;
   /** 0 to 100, or `null` when minipro hasn't said. */
   percent: number | null;
   /** A cancel has been sent and the operation hasn't stopped yet. */
@@ -211,23 +213,32 @@ export type BackupPlan = Exclude<BackupChoice, "skip">;
 
 /** A question the user has to answer before something happens. */
 export type Confirm =
-  | { kind: "write"; chip: string; overrides: Overrides; backup: BackupPlan }
+  | { kind: "write"; chip: string; region: Region; overrides: Overrides; backup: BackupPlan }
   | { kind: "erase"; chip: string; overrides: Overrides; backup: BackupPlan }
   /** Verify, with a buffer that isn't the chip's size. */
-  | { kind: "verify_size"; chip: string; overrides: Overrides }
+  | { kind: "verify_size"; chip: string; region: Region; overrides: Overrides }
   /** Stop a running write or erase. */
-  | { kind: "cancel"; op: "write" | "erase"; chip: string }
+  | { kind: "cancel"; op: "write" | "erase"; chip: string; region: Region }
   /** Replace a buffer that holds something no file has. */
   | { kind: "replace_buffer"; by: "read" | "file" | "backup"; unsaved: Unsaved; overrides: Overrides }
   /**
    * Close the window. `stop` is the write or erase that closing would cut
-   * short; `unsaved` is what the buffer would lose. At least one is set.
+   * short; `unsaved` is what the program's buffer would lose, and `eeprom`
+   * what the EEPROM's would. At least one is set.
    */
   | {
       kind: "close";
-      stop: { op: "write" | "erase"; chip: string } | null;
+      stop: Mutating | null;
       unsaved: Unsaved | null;
+      eeprom?: Unsaved;
     };
+
+/** A running write or erase. */
+export interface Mutating {
+  op: "write" | "erase";
+  chip: string;
+  region: Region;
+}
 
 /**
  * What the buffer holds that isn't in any file: a chip read that was never
@@ -300,7 +311,14 @@ export interface DeviceState {
    */
   algorithmsRestoreError: Record<AlgorithmUser, string | null>;
   chip: ChipState;
+  /**
+   * Which of the chip's memories the buffer is for. `data` only while the
+   * selected chip has EEPROM: see `settled`.
+   */
+  region: Region;
   buffer: BufferState | null;
+  /** The buffer of the memory that isn't being shown. */
+  parked: BufferState | null;
   /** Why the last open or save failed. */
   fileError: string | null;
   /**
@@ -313,11 +331,12 @@ export interface DeviceState {
   fileBusy: FileBusy | null;
   running: RunningOp | null;
   /**
-   * The chip the last read was of, while that read can stand as its backup:
-   * same chip, and no detect, Auto, write or erase since. The engine keeps
-   * the bytes, and reads the chip again if it has let them go.
+   * The chip the last reads were of and which of its memories they cover,
+   * while they can stand as its backup: same chip, and no detect, Auto,
+   * write or erase since. The engine keeps the bytes, and reads the chip
+   * again if it has let them go.
    */
-  lastRead: string | null;
+  lastRead: { chip: string; regions: Region[] } | null;
   outcome: Outcome | null;
   confirm: Confirm | null;
   diff: DiffState | null;
@@ -360,7 +379,9 @@ export function initialState(
       recent,
       spiSpeed,
     },
+    region: "code",
     buffer: null,
+    parked: null,
     fileError: null,
     fileBusy: null,
     running: null,
@@ -396,6 +417,8 @@ export type Action =
   | { type: "auto_done"; pins: SpiPins; id: string | null; chips: ChipEntry[] }
   | { type: "auto_failed"; pins: SpiPins; message: string }
   | { type: "auto_closed" }
+  /** Show the buffer of another of the chip's memories. */
+  | { type: "region_chosen"; region: Region }
   | { type: "buffer_loaded"; bytes: Uint8Array; source: BufferSource }
   | { type: "buffer_edited"; bytes: Uint8Array; edited: boolean }
   | { type: "buffer_saved"; path: string; bytes: Uint8Array }
@@ -407,7 +430,14 @@ export type Action =
   | { type: "confirm_opened"; confirm: Confirm }
   | { type: "confirm_closed" }
   /** `backup`: the operation starts with one. */
-  | { type: "op_started"; op: OpKind; chip: string; heading: string; backup?: boolean }
+  | {
+      type: "op_started";
+      op: OpKind;
+      chip: string;
+      region: Region;
+      heading: string;
+      backup?: boolean;
+    }
   /** The chip in the socket may not be the one that was read. */
   | { type: "last_read_forgotten" }
   | { type: "op_readback" }
@@ -425,6 +455,41 @@ export type Action =
   | { type: "log_cleared" };
 
 export function reducer(state: DeviceState, action: Action): DeviceState {
+  return settled(reduce(state, action));
+}
+
+/**
+ * Back on the program when the selected chip has no EEPROM. Not while an
+ * operation or a file is under way: what it brings in is for the buffer that
+ * was up when it started.
+ */
+function settled(state: DeviceState): DeviceState {
+  if (state.region === "code" || state.running || state.fileBusy) return state;
+  return selectedEeprom(state) === null ? onRegion(state, "code") : state;
+}
+
+/** Swap the two memories' buffers. What was said about the other one goes. */
+function onRegion(state: DeviceState, region: Region): DeviceState {
+  if (state.region === region) return state;
+  return {
+    ...state,
+    region,
+    buffer: state.parked,
+    parked: state.buffer,
+    fileError: null,
+    outcome: null,
+    diff: null,
+    inspect: null,
+  };
+}
+
+/** `last` with a read of `region` of `chip` added. */
+function withRead(last: DeviceState["lastRead"], chip: string, region: Region) {
+  const others = last?.chip === chip ? last.regions.filter((r) => r !== region) : [];
+  return { chip, regions: [...others, region] };
+}
+
+function reduce(state: DeviceState, action: Action): DeviceState {
   switch (action.type) {
     case "detect_started":
       return {
@@ -558,7 +623,7 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
           auto: null,
           recent: withRecent(state.chip.recent, chip, programmer),
         },
-        lastRead: state.lastRead === chip.name ? state.lastRead : null,
+        lastRead: state.lastRead?.chip === chip.name ? state.lastRead : null,
         // Both were about the chip that was selected before.
         outcome: null,
         diff: null,
@@ -607,6 +672,8 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
         diff: null,
       };
 
+    case "region_chosen":
+      return onRegion(state, action.region);
     case "buffer_loaded":
       return {
         ...state,
@@ -618,7 +685,10 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
           source: action.source,
           path: action.source.kind === "file" ? action.source.path : null,
         },
-        lastRead: action.source.kind === "chip" ? action.source.chip : state.lastRead,
+        lastRead:
+          action.source.kind === "chip"
+            ? withRead(state.lastRead, action.source.chip, state.region)
+            : state.lastRead,
         fileError: null,
         diff: null,
         // A scan was of the bytes this replaces.
@@ -673,15 +743,13 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
           running: {
             op: action.op,
             chip: action.chip,
+            region: action.region,
             phase: action.backup ? "backup" : "main",
             stage: null,
             percent: null,
             cancelling: false,
           },
-          lastRead:
-            action.op === "read" || action.op === "write" || action.op === "erase"
-              ? null
-              : state.lastRead,
+          lastRead: action.op === "write" || action.op === "erase" ? null : state.lastRead,
           outcome: null,
           confirm: null,
           diff: null,
@@ -717,7 +785,11 @@ export function reducer(state: DeviceState, action: Action): DeviceState {
 
     case "diff_opened":
       // The read behind it is as good a backup as any other.
-      return { ...state, diff: action.diff, lastRead: action.diff.chip };
+      return {
+        ...state,
+        diff: action.diff,
+        lastRead: withRead(state.lastRead, action.diff.chip, state.region),
+      };
     case "diff_closed":
       return { ...state, diff: null };
 
@@ -815,7 +887,7 @@ function applyProgress(state: DeviceState, event: ProgressEvent): DeviceState {
         next,
         "note",
         event.step === "saved"
-          ? `Backup saved to ${event.path}`
+          ? `${event.region === "data" ? "EEPROM backup" : "Backup"} saved to ${event.path}`
           : "The chip read back blank, so there's nothing to back up.",
       );
     }
@@ -886,6 +958,36 @@ export function selectedInfo(state: DeviceState): ChipInfo | null {
   return lookup?.status === "ready" ? lookup.info : null;
 }
 
+/** The size of the selected chip's EEPROM, or `null` when it has none. */
+export function selectedEeprom(state: DeviceState): number | null {
+  return selectedInfo(state)?.eeprom ?? null;
+}
+
+/** The buffer for `region`, shown or not. */
+export function bufferOf(state: DeviceState, region: Region): BufferState | null {
+  return state.region === region ? state.buffer : state.parked;
+}
+
+/**
+ * Where a write or erase's backup comes from: the last reads, when they
+ * cover every memory it puts at risk. Writing the program or erasing takes
+ * the EEPROM too; writing the EEPROM leaves the program.
+ */
+export function backupPlan(state: DeviceState, op: "write" | "erase"): BackupPlan {
+  const atRisk: Region[] =
+    op === "write" && state.region === "data"
+      ? ["data"]
+      : selectedEeprom(state) !== null
+        ? ["code", "data"]
+        : ["code"];
+  const { lastRead } = state;
+  return lastRead !== null &&
+    lastRead.chip === state.chip.selected?.name &&
+    atRisk.every((region) => lastRead.regions.includes(region))
+    ? "last_read"
+    : "read";
+}
+
 /**
  * The SPI speed operations run at, or `null` when there's none to choose:
  * minipro only takes one for a 25-series SPI flash on a T48.
@@ -924,18 +1026,16 @@ export function unsavedBuffer(buffer: BufferState | null): Unsaved | null {
 }
 
 /** The write or erase that stopping now would leave half-done, if one is running. */
-export function mutatingOp(
-  state: DeviceState,
-): { op: "write" | "erase"; chip: string } | null {
+export function mutatingOp(state: DeviceState): Mutating | null {
   const running = state.running;
   if (!running || running.phase !== "main") return null;
   if (running.op !== "write" && running.op !== "erase") return null;
-  return { op: running.op, chip: running.chip };
+  return { op: running.op, chip: running.chip, region: running.region };
 }
 
 /** How the buffer compares with the selected chip. */
 export function bufferSizeCheck(state: DeviceState): SizeCheck {
-  return checkSize(state.buffer?.bytes.length ?? null, selectedInfo(state));
+  return checkSize(state.buffer?.bytes.length ?? null, selectedInfo(state), state.region);
 }
 
 /** Whether an operation can start now, and if not, why. */

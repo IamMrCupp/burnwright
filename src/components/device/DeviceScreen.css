@@ -560,6 +560,18 @@
   gap: 0.4rem;
 }
 
+.buffer-regions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.buffer-regions button[aria-pressed="true"] {
+  border-color: var(--bw-accent);
+  background: var(--bw-accent-soft);
+}
+
 .buffer-summary {
   display: flex;
   flex-wrap: wrap;

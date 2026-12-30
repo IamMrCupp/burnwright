@@ -76,8 +76,12 @@ describe("chip details", () => {
   it("describes a chip's memory in full", () => {
     expect(memoryDescription(flash.memory!)).toBe("4 MiB (4,194,304 bytes)");
     expect(
-      memoryDescription({ size: 32_768, unit: "bytes", bytes: 32_768, data_sizes: [1024] }),
-    ).toBe("32 KiB (32,768 bytes), plus 1,024 bytes of data memory");
+      memoryDescription({ size: 32_768, unit: "bytes", bytes: 32_768, data_sizes: [1024] }, 1024),
+    ).toBe("32 KiB (32,768 bytes), plus 1,024 bytes of EEPROM");
+    // A flash chip's one-time registers aren't EEPROM.
+    expect(
+      memoryDescription({ size: 32_768, unit: "bytes", bytes: 32_768, data_sizes: [768] }),
+    ).toBe("32 KiB (32,768 bytes), plus 768 bytes burnwright doesn't read or write");
     expect(
       memoryDescription({ size: 2_097_152, unit: "words", bytes: 4_194_304, data_sizes: [] }),
     ).toBe("2,097,152 words: 4 MiB (4,194,304 bytes)");
@@ -85,7 +89,7 @@ describe("chip details", () => {
       "2,194 bits (a fuse map, not a byte image)",
     );
     expect(memoryDescription(nand.memory!)).toBe(
-      "minipro doesn't give a size, plus 131,102 bytes of data memory",
+      "minipro doesn't give a size, plus 131,102 bytes burnwright doesn't read or write",
     );
   });
 

@@ -22,6 +22,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::MemoryKind;
+
 /// The minipro action being run. Lets the parser tell a verify read-back from
 /// a plain read, and tells the process layer whether cancelling can leave the
 /// chip half-programmed.
@@ -120,8 +122,9 @@ pub enum ProgressEvent {
 pub enum BackupStep {
     /// The backup is being taken.
     Started,
-    /// What the chip held is in `path`.
-    Saved { path: PathBuf },
+    /// What `region` held is in `path`. One for each memory that wasn't
+    /// blank; the first of them ends the reading.
+    Saved { path: PathBuf, region: MemoryKind },
     /// The chip read back erased, so there was nothing to save.
     Blank,
 }

@@ -16,7 +16,7 @@ import {
   socketDescription,
   socketPlacement,
 } from "../../lib/device/chip";
-import { formatByteCount, formatCount, joinList } from "../../lib/device/format";
+import { formatCount, joinList } from "../../lib/device/format";
 import {
   autoSummary,
   DEFAULT_SPI_SPEED,
@@ -371,7 +371,6 @@ function ChipDetails({ info, programmer }: { info: ChipInfo; programmer: Program
   const socket = socketDescription(info);
   const placement = socketPlacement(info, programmer);
   const warning = availabilityWarning(info, programmer);
-  const dataSizes = info.memory?.data_sizes ?? [];
   return (
     <>
       <dl className="chip-facts">
@@ -384,7 +383,7 @@ function ChipDetails({ info, programmer }: { info: ChipInfo; programmer: Program
           <dd>
             {info.kind === "logic" || !info.memory
               ? "None: a logic IC"
-              : memoryDescription(info.memory)}
+              : memoryDescription(info.memory, info.eeprom)}
           </dd>
         </div>
         {socket && (
@@ -431,12 +430,8 @@ function ChipDetails({ info, programmer }: { info: ChipInfo; programmer: Program
           write or erase, and burnwright doesn't run logic tests yet.
         </p>
       )}
-      {dataSizes.length > 0 && (
-        <p className="hint">
-          burnwright works on the main memory only for now. The{" "}
-          {joinList(dataSizes.map(formatByteCount))} of data memory and any fuses aren't
-          read or written.
-        </p>
+      {info.eeprom !== null && (
+        <p className="hint">burnwright doesn't read or write this chip's fuses yet.</p>
       )}
     </>
   );

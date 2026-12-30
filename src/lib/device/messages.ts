@@ -10,7 +10,7 @@ import {
   type ChipCheck,
   type EngineErrorKind,
 } from "../engine";
-import { isSizeMismatch, T76_PLACEMENT, type SizeCheck } from "./chip";
+import { isSizeMismatch, T76_PLACEMENT, regionName, type Region, type SizeCheck } from "./chip";
 import { fileName, formatByteCount, joinList, sentence } from "./format";
 import {
   OP_LABELS,
@@ -115,15 +115,20 @@ export function blankOutcome(chip: string, blank: boolean): Outcome {
       };
 }
 
-/** How the backup before a write or erase ended; `null` when it was skipped. */
-export type BackupResult = Exclude<BackupStep, { step: "started" }> | null;
+/**
+ * How the backup before a write or erase ended: the files it left, none for
+ * a blank chip. `null` when it was skipped.
+ */
+export type BackupResult = Extract<BackupStep, { step: "saved" }>[] | null;
 
 function backupDetails(backup: BackupResult): string[] {
   if (!backup) return [];
+  if (backup.length === 0) return ["The chip was blank before, so there's no backup file."];
+  const files = backup.map(({ path, region }) =>
+    region === "data" ? `${fileName(path)} (the EEPROM)` : fileName(path),
+  );
   return [
-    backup.step === "saved"
-      ? `What was on the chip before is in burnwright's backup folder, as ${fileName(backup.path)}.`
-      : "The chip was blank before, so there's no backup file.",
+    `What was on the chip before is in burnwright's backup folder, as ${joinList(files)}.`,
   ];
 }
 
@@ -230,7 +235,8 @@ const NOTHING_READ_OR_WRITTEN =
  * How a failed or cancelled operation is reported. `overrides` are the
  * checks that were already off for this run; a retry adds one more.
  * `programmer` is the detected model's name ("T76"), for the failures that
- * are about the programmer and not the chip.
+ * are about the programmer and not the chip. `region` is the memory a write
+ * was to: `chip` already names it.
  */
 export function failureOutcome(
   op: OpKind,
@@ -238,6 +244,7 @@ export function failureOutcome(
   err: unknown,
   overrides: Overrides,
   programmer: string | null = null,
+  region: Region = "code",
 ): Outcome {
   const label = OP_LABELS[op];
   const base = { op, chip, retry: null };
@@ -285,7 +292,9 @@ export function failureOutcome(
           tone: "error",
           title: `${label} cancelled`,
           details: [
-            op === "erase"
+            region === "data"
+              ? `${chip} may be half-written. The program wasn't being written. Write the EEPROM again before trusting what's in it.`
+              : op === "erase"
               ? `${chip} may be half-erased. Erase it again before trusting what's on it.`
               : `${chip} may be half-programmed. Erase it or write it again before trusting what's on it.`,
           ],
@@ -307,6 +316,11 @@ export function failureOutcome(
           details: [
             sentence(plainMessage(err)),
             `${chip} doesn't hold what was written. It may be worn out, write-protected, badly seated or not the chip that was picked.`,
+            ...(region === "data"
+              ? [
+                  "Or this chip's EEPROM can't be rewritten without an erase. Then erase the chip, write the program back, and write the EEPROM last.",
+                ]
+              : []),
           ],
         }
       : {
@@ -430,7 +444,7 @@ export function backupFailureOutcome(
  * with where to find it.
  */
 export function withBackup(outcome: Outcome, backup: BackupResult): Outcome {
-  if (backup?.step !== "saved") return outcome;
+  if (!backup || backup.length === 0) return outcome;
   return { ...outcome, details: [...outcome.details, ...backupDetails(backup)] };
 }
 
@@ -456,8 +470,8 @@ export interface ConfirmContext {
   availability: string | null;
   /** The programmer in use, when another one is plugged in too. */
   programmer?: string | null;
-  /** The chip has data memory (EEPROM) beside its main memory. */
-  dataMemory?: boolean;
+  /** The chip has EEPROM beside its program memory. */
+  eeprom?: boolean;
 }
 
 /** What a write or erase does about a backup first. */
@@ -471,9 +485,11 @@ function backupParagraphs(
       ? `The read you just did of ${chip} is saved as a backup first. If you've swapped the chip since, back out and read this one.`
       : `burnwright reads the chip and saves a backup first. If that fails, nothing is ${kind === "write" ? "written" : "erased"}.`,
   ];
-  if (context.dataMemory) {
+  if (context.eeprom && !(kind === "write" && confirm.region === "data")) {
     paragraphs.push(
-      "The backup has the main memory only. This chip has data memory (EEPROM) too, and that isn't saved.",
+      kind === "write"
+        ? "minipro erases the whole chip first, and that usually takes the EEPROM with it. The backup has both: write the EEPROM back afterwards if you want to keep it."
+        : "That includes the EEPROM. The backup has both.",
     );
   }
   return paragraphs;
@@ -483,18 +499,25 @@ function whichProgrammer(programmer: string): string {
   return `More than one programmer is plugged in. This is the chip in the ${programmer}.`;
 }
 
-function sizeParagraph(size: SizeCheck, verb: "write" | "verify"): string | null {
+function sizeParagraph(
+  size: SizeCheck,
+  verb: "write" | "verify",
+  region: Region,
+): string | null {
+  const chip = region === "data" ? "EEPROM" : "chip";
+  const rest =
+    region === "data" ? "keeps what it holds now" : "stays as the erase left it";
   if (size.status === "short") {
     const missing = formatByteCount(size.chip - size.buffer);
     return verb === "write"
-      ? `The buffer is ${formatByteCount(size.buffer)} and the chip holds ${formatByteCount(size.chip)}: ${missing} short. burnwright won't pad it. If you go on, minipro is told to ignore the size and writes the bytes there are; the rest of the chip stays as the erase left it.`
-      : `The buffer is ${formatByteCount(size.buffer)} and the chip holds ${formatByteCount(size.chip)}: ${missing} short. minipro won't verify an image of the wrong size unless it's told to ignore the size. If you go on, it compares the bytes the buffer has; the last ${missing} of the chip are not checked.`;
+      ? `The buffer is ${formatByteCount(size.buffer)} and the ${chip} holds ${formatByteCount(size.chip)}: ${missing} short. burnwright won't pad it. If you go on, minipro is told to ignore the size and writes the bytes there are; the rest of the ${chip} ${rest}.`
+      : `The buffer is ${formatByteCount(size.buffer)} and the ${chip} holds ${formatByteCount(size.chip)}: ${missing} short. minipro won't verify an image of the wrong size unless it's told to ignore the size. If you go on, it compares the bytes the buffer has; the last ${missing} of the ${chip} are not checked.`;
   }
   if (size.status === "long") {
     const extra = formatByteCount(size.buffer - size.chip);
     return verb === "write"
-      ? `The buffer is ${formatByteCount(size.buffer)} and the chip holds ${formatByteCount(size.chip)}: ${extra} too many. burnwright won't cut it down. If you go on, minipro is told to ignore the size and writes what fits; the last ${extra} of the buffer are not written.`
-      : `The buffer is ${formatByteCount(size.buffer)} and the chip holds ${formatByteCount(size.chip)}: ${extra} too many. minipro won't verify an image of the wrong size unless it's told to ignore the size. If you go on, it compares what fits on the chip; the last ${extra} of the buffer are not checked.`;
+      ? `The buffer is ${formatByteCount(size.buffer)} and the ${chip} holds ${formatByteCount(size.chip)}: ${extra} too many. burnwright won't cut it down. If you go on, minipro is told to ignore the size and writes what fits; the last ${extra} of the buffer are not written.`
+      : `The buffer is ${formatByteCount(size.buffer)} and the ${chip} holds ${formatByteCount(size.chip)}: ${extra} too many. minipro won't verify an image of the wrong size unless it's told to ignore the size. If you go on, it compares what fits on the ${chip}; the last ${extra} of the buffer are not checked.`;
   }
   if (size.status === "unknown" && verb === "write") {
     return "minipro gives no image size for this chip, so burnwright hasn't checked the buffer against it. minipro makes its own check when it writes, and stops if the size is wrong.";
@@ -505,17 +528,22 @@ function sizeParagraph(size: SizeCheck, verb: "write" | "verify"): string | null
 export function confirmCopy(confirm: Confirm, context: ConfirmContext): ConfirmCopy {
   switch (confirm.kind) {
     case "write": {
-      const { chip } = confirm;
+      const { region } = confirm;
+      const chip = regionName(confirm.chip, region);
       const mismatch = isSizeMismatch(context.size);
-      const paragraphs = [
+      const buffer =
         context.bufferLength === null
-          ? `This replaces what's on ${chip} with the buffer. minipro erases the chip first if it needs erasing.`
-          : `This replaces what's on ${chip} with the buffer (${formatByteCount(context.bufferLength)}). minipro erases the chip first if it needs erasing.`,
+          ? "the buffer"
+          : `the buffer (${formatByteCount(context.bufferLength)})`;
+      const paragraphs = [
+        region === "data"
+          ? `This replaces ${chip} with ${buffer}. minipro is told not to erase the chip first, so the program stays.`
+          : `This replaces what's on ${chip} with ${buffer}.${context.eeprom ? "" : " minipro erases the chip first if it needs erasing."}`,
         ...backupParagraphs(confirm, context),
       ];
       if (context.programmer) paragraphs.push(whichProgrammer(context.programmer));
       if (mismatch) {
-        const size = sizeParagraph(context.size, "write");
+        const size = sizeParagraph(context.size, "write", region);
         if (size) paragraphs.push(size);
       } else if (confirm.overrides.ignoreSize) {
         // minipro already refused this buffer as the wrong size, and the
@@ -526,7 +554,7 @@ export function confirmCopy(confirm: Confirm, context: ConfirmContext): ConfirmC
             : "minipro is told to ignore the image size: it writes the bytes the buffer and the chip both have, and leaves the rest.",
         );
       } else {
-        const size = sizeParagraph(context.size, "write");
+        const size = sizeParagraph(context.size, "write", region);
         if (size) paragraphs.push(size);
       }
       if (confirm.overrides.ignoreChipId) {
@@ -571,8 +599,8 @@ export function confirmCopy(confirm: Confirm, context: ConfirmContext): ConfirmC
       return {
         title: "The buffer and the chip are different sizes",
         paragraphs: [
-          sizeParagraph(context.size, "verify") ??
-            `The buffer isn't the size of ${confirm.chip}. If you go on, minipro compares the bytes both have.`,
+          sizeParagraph(context.size, "verify", confirm.region) ??
+            `The buffer isn't the size of ${regionName(confirm.chip, confirm.region)}. If you go on, minipro compares the bytes both have.`,
         ],
         confirm: "Verify what both have",
         cancel: "Don't verify",
@@ -582,7 +610,9 @@ export function confirmCopy(confirm: Confirm, context: ConfirmContext): ConfirmC
         ? {
             title: "Stop the write?",
             paragraphs: [
-              `Stopping now leaves ${confirm.chip} half-programmed. It will need erasing or writing again before it's any use.`,
+              confirm.region === "data"
+                ? `Stopping now leaves ${regionName(confirm.chip, "data")} half-written. It will need writing again before it's any use.`
+                : `Stopping now leaves ${confirm.chip} half-programmed. It will need erasing or writing again before it's any use.`,
             ],
             confirm: "Stop the write",
             cancel: "Keep writing",
@@ -617,7 +647,9 @@ export function confirmCopy(confirm: Confirm, context: ConfirmContext): ConfirmC
       const paragraphs: string[] = [];
       if (stop) {
         paragraphs.push(
-          stop.op === "write"
+          stop.region === "data"
+            ? `A write to ${regionName(stop.chip, "data")} is running. Closing stops it and leaves it half-written: it will need writing again before it's any use.`
+            : stop.op === "write"
             ? `A write to ${stop.chip} is running. Closing stops it and leaves ${stop.chip} half-programmed: it will need erasing or writing again before it's any use.`
             : `An erase of ${stop.chip} is running. Closing stops it and leaves ${stop.chip} half-erased: it will need erasing again before it's any use.`,
         );
@@ -629,6 +661,13 @@ export function confirmCopy(confirm: Confirm, context: ConfirmContext): ConfirmC
       } else if (unsaved === "edits") {
         paragraphs.push(
           "The buffer has edits that haven't been saved to a file. Closing loses them.",
+        );
+      }
+      if (confirm.eeprom) {
+        paragraphs.push(
+          confirm.eeprom === "read"
+            ? "The EEPROM buffer holds a chip read that hasn't been saved to a file. Closing loses it."
+            : "The EEPROM buffer has edits that haven't been saved to a file. Closing loses them.",
         );
       }
       if (!stop) {

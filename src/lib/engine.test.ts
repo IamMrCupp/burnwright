@@ -304,6 +304,7 @@ describe("chip commands", () => {
     kind: "programmable",
     available_on: ["tl866ii", "t48", "t56"],
     memory: { size: 4194304, unit: "bytes", bytes: 4194304, data_sizes: [] },
+    eeprom: null,
     socket: { kind: "dip", pins: 8 },
     icsp: "ICP009.JPG",
     protocol: 3,

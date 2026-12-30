@@ -6,6 +6,7 @@ import {
   PROGRAMMERS,
   type ChipInfo,
   type ChipMemory,
+  type MemoryKind,
   type Programmer,
 } from "../engine";
 import { formatByteCount, formatCount, formatSize, formatSizeWithBytes, joinList } from "./format";
@@ -34,8 +35,8 @@ export function memorySummary(info: ChipInfo): string {
   return formatSize(memory.bytes);
 }
 
-/** A chip's memory in full, for the details panel. */
-export function memoryDescription(memory: ChipMemory): string {
+/** A chip's memory in full, for the details panel. `eeprom` is `ChipInfo.eeprom`. */
+export function memoryDescription(memory: ChipMemory, eeprom: number | null = null): string {
   let main: string;
   if (memory.unit === "bits") {
     main = `${formatCount(memory.size)} bits (a fuse map, not a byte image)`;
@@ -46,8 +47,14 @@ export function memoryDescription(memory: ChipMemory): string {
   } else {
     main = formatSizeWithBytes(memory.bytes);
   }
-  const extra = memory.data_sizes.map((size) => formatByteCount(size));
-  return extra.length > 0 ? `${main}, plus ${joinList(extra)} of data memory` : main;
+  const others = (eeprom === null ? memory.data_sizes : memory.data_sizes.slice(1)).map((size) =>
+    formatByteCount(size),
+  );
+  const extra = [
+    ...(eeprom === null ? [] : [`${formatByteCount(eeprom)} of EEPROM`]),
+    ...(others.length > 0 ? [`${joinList(others)} burnwright doesn't read or write`] : []),
+  ];
+  return extra.length > 0 ? `${main}, plus ${joinList(extra)}` : main;
 }
 
 /** How the chip goes on the programmer, or `null` when minipro didn't say. */
@@ -106,6 +113,17 @@ export function availabilityWarning(
   return `minipro lists ${info.name} for the ${joinList(takers)}, not the ${programmerLabel(programmer)}. It won't stop you, but the operation may fail or misbehave.`;
 }
 
+/**
+ * A memory of the chip the buffer panel can be on: the program (all of a
+ * plain memory chip), or a microcontroller's EEPROM.
+ */
+export type Region = Extract<MemoryKind, "code" | "data">;
+
+/** What to call `region` of `chip`: the chip itself, or its EEPROM. */
+export function regionName(chip: string, region: Region): string {
+  return region === "data" ? `${chip}'s EEPROM` : chip;
+}
+
 /** How the buffer's length compares with the chip's image size. */
 export type SizeCheck =
   /** Nothing to compare: no buffer, or no chip details yet. */
@@ -120,14 +138,15 @@ export type SizeCheck =
   /** The buffer is bigger than the chip. */
   | { status: "long"; buffer: number; chip: number };
 
-/** Compare a buffer of `bufferLength` bytes with `info`'s image size. */
+/** Compare a buffer of `bufferLength` bytes with the size of `info`'s `region`. */
 export function checkSize(
   bufferLength: number | null,
   info: ChipInfo | null,
+  region: Region = "code",
 ): SizeCheck {
   if (bufferLength === null || !info) return { status: "none" };
   if (info.kind === "logic" || !info.memory) return { status: "no_memory" };
-  const chip = info.memory.bytes;
+  const chip = region === "data" ? info.eeprom : info.memory.bytes;
   if (chip === null) {
     return {
       status: "unknown",

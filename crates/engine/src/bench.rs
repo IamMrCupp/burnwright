@@ -9,7 +9,7 @@
 //!   methods). A receipt is tied to the [`Session`] it was taken in.
 //! - **For a socketed chip, a read just taken can be the backup**
 //!   ([`backup_socketed`](Bench::backup_socketed)), so the chip isn't read
-//!   twice. It has to be a [`ChipRead`], which only `Bench` makes, of the
+//!   twice. It covers every memory the operation changes. It has to be a [`ChipRead`], which only `Bench` makes, of the
 //!   same part on the same probe. Whoever holds one drops it when the chip
 //!   may have been changed or swapped.
 //! - **EC families and in-circuit chips can't skip the backup.** A wrong
@@ -26,6 +26,7 @@
 //! `Bench` holds no device state: it takes the backend for each call, so one
 //! `Bench` serves every backend.
 
+use std::borrow::Cow;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -78,7 +79,11 @@ pub struct BackupReceipt {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ReceiptKind {
-    Saved(SavedBackup),
+    /// At least one file. `blank` is what was read and had nothing on it.
+    Saved {
+        files: Vec<SavedBackup>,
+        blank: Vec<MemoryKind>,
+    },
     Waived(WaiveReason),
 }
 
@@ -88,18 +93,24 @@ impl BackupReceipt {
         self.session
     }
 
-    /// The backup file, when one was taken.
+    /// The backup file, when one was taken: the first, when there's one for
+    /// each of several memories.
     pub fn saved(&self) -> Option<&SavedBackup> {
+        self.files().first()
+    }
+
+    /// Every backup file that was taken.
+    pub fn files(&self) -> &[SavedBackup] {
         match &self.kind {
-            ReceiptKind::Saved(saved) => Some(saved),
-            ReceiptKind::Waived(_) => None,
+            ReceiptKind::Saved { files, .. } => files,
+            ReceiptKind::Waived(_) => &[],
         }
     }
 
     /// Why the backup was skipped, when it was.
     pub fn waived(&self) -> Option<WaiveReason> {
         match &self.kind {
-            ReceiptKind::Saved(_) => None,
+            ReceiptKind::Saved { .. } => None,
             ReceiptKind::Waived(reason) => Some(*reason),
         }
     }
@@ -131,6 +142,15 @@ impl ChipRead {
             && self.probe == *session.probe()
             && self.target == *session.target()
             && self.region == region
+    }
+
+    /// Whether this and `other` are different memories of the same part,
+    /// read through the same probe, so that both can be kept.
+    pub fn goes_with(&self, other: &ChipRead) -> bool {
+        self.backend == other.backend
+            && self.probe == other.probe
+            && self.target == other.target
+            && self.region != other.region
     }
 }
 
@@ -234,64 +254,92 @@ impl Bench {
         Ok(BackupReceipt {
             session: session.id(),
             backend: session.backend(),
-            kind: ReceiptKind::Saved(saved),
+            kind: ReceiptKind::Saved {
+                files: vec![saved],
+                blank: Vec::new(),
+            },
         })
     }
 
     /// The backup for a chip in a programmer's socket, taken as part of a
-    /// write or erase. `kept` is a read taken earlier: when it's of this
-    /// part, on this probe, it's saved as it is; otherwise the chip is read.
+    /// write or erase: a file for each of `regions`, the memories that are
+    /// about to change. `kept` is what was read earlier: a read of this
+    /// part, on this probe, is saved as it is; the rest is read from the
+    /// chip. Nothing is saved until everything has been read.
     ///
-    /// A chip that reads back erased leaves no file, and the receipt says
-    /// [`WaiveReason::BlankChip`]. Each step goes out as a
+    /// A memory that reads back erased leaves no file. When all of them do,
+    /// the receipt says [`WaiveReason::BlankChip`]. Each step goes out as a
     /// [`ProgressEvent::Backup`]. Refuses for an EC or an in-circuit chip,
     /// which need [`backup`](Self::backup).
     pub fn backup_socketed(
         &self,
         backend: &dyn Backend,
         session: &Session,
-        region: MemoryKind,
-        kept: Option<&ChipRead>,
+        regions: &[MemoryKind],
+        kept: &[ChipRead],
         ctx: &OpContext,
     ) -> EngineResult<BackupReceipt> {
         self.waivable(backend, session)?;
-        backup_step(ctx, BackupStep::Started);
-        let read;
-        let image = match kept.filter(|kept| kept.is_of(session, region)) {
-            Some(kept) => {
-                info(ctx, "Backup: saving the read already taken of this chip");
-                kept.image()
-            }
-            None => {
-                info(ctx, "Backup: reading the chip");
-                // The size override is about the image being written.
-                let ctx = ctx.clone().with_overrides(Overrides {
-                    ignore_size: false,
-                    ..ctx.overrides()
-                });
-                read = self.read(backend, session, region, &ctx)?;
-                &read
-            }
-        };
-        if image.is_empty() {
-            return Err(EngineError::BackupFailed("the chip read back empty".into()));
+        if regions.is_empty() {
+            return Err(EngineError::InvalidInput("nothing to back up".into()));
         }
+        backup_step(ctx, BackupStep::Started);
+        // The size override is about the image being written.
+        let reading = ctx.clone().with_overrides(Overrides {
+            ignore_size: false,
+            ..ctx.overrides()
+        });
+        let mut images = Vec::new();
+        for &region in regions {
+            let image = match kept.iter().find(|kept| kept.is_of(session, region)) {
+                Some(kept) => {
+                    info(ctx, "Backup: saving the read already taken of this chip");
+                    Cow::Borrowed(kept.image())
+                }
+                None => {
+                    info(
+                        ctx,
+                        if region == MemoryKind::Data {
+                            "Backup: reading the EEPROM"
+                        } else {
+                            "Backup: reading the chip"
+                        },
+                    );
+                    Cow::Owned(self.read(backend, session, region, &reading)?)
+                }
+            };
+            if image.is_empty() {
+                return Err(EngineError::BackupFailed("the chip read back empty".into()));
+            }
+            images.push((region, image));
+        }
+
         let erased = backend.capabilities(session.target()).erased;
-        if image.iter().all(|&byte| byte == erased) {
+        let (mut files, mut blank) = (Vec::new(), Vec::new());
+        for (region, image) in images {
+            if image.iter().all(|&byte| byte == erased) {
+                blank.push(region);
+            } else {
+                files.push(self.save(session, region, &image)?);
+            }
+        }
+        if files.is_empty() {
             backup_step(ctx, BackupStep::Blank);
             return Ok(self.waiver(session, WaiveReason::BlankChip));
         }
-        let saved = self.save(session, region, image)?;
-        backup_step(
-            ctx,
-            BackupStep::Saved {
-                path: saved.path.clone(),
-            },
-        );
+        for file in &files {
+            backup_step(
+                ctx,
+                BackupStep::Saved {
+                    path: file.path.clone(),
+                    region: file.region,
+                },
+            );
+        }
         Ok(BackupReceipt {
             session: session.id(),
             backend: session.backend(),
-            kind: ReceiptKind::Saved(saved),
+            kind: ReceiptKind::Saved { files, blank },
         })
     }
 
@@ -569,14 +617,20 @@ fn check_receipt(
             )))
         }
         ReceiptKind::Waived(_) => Ok(()),
-        ReceiptKind::Saved(saved) if saved.region != region => {
+        ReceiptKind::Saved { files, blank } => {
+            let mut covered = files
+                .iter()
+                .map(|file| file.region)
+                .chain(blank.iter().copied());
+            if covered.clone().any(|is| is == region) {
+                return Ok(());
+            }
             Err(EngineError::BackupRequired(format!(
                 "the backup is of {} memory, not {}",
-                region_slug(saved.region),
+                covered.next().map_or("no", region_slug),
                 region_slug(region)
             )))
         }
-        ReceiptKind::Saved(_) => Ok(()),
     }
 }
 
@@ -1058,7 +1112,7 @@ mod tests {
         let (dir, bench, session) = setup(&fake, TargetSpec::memory("AT28C64"));
         let (steps, ctx) = recording();
         let receipt = bench
-            .backup_socketed(&fake, &session, MemoryKind::Code, None, &ctx)
+            .backup_socketed(&fake, &session, &[MemoryKind::Code], &[], &ctx)
             .unwrap();
         let saved = receipt.saved().expect("a file");
         assert!(saved.path.starts_with(dir.path()));
@@ -1072,7 +1126,8 @@ mod tests {
             [
                 BackupStep::Started,
                 BackupStep::Saved {
-                    path: saved.path.clone()
+                    path: saved.path.clone(),
+                    region: MemoryKind::Code,
                 }
             ]
         );
@@ -1094,7 +1149,13 @@ mod tests {
             .open(&fake, &probe(), &TargetSpec::memory("AT28C64"), &ctx)
             .unwrap();
         let receipt = bench
-            .backup_socketed(&fake, &later, MemoryKind::Code, Some(&kept), &ctx)
+            .backup_socketed(
+                &fake,
+                &later,
+                &[MemoryKind::Code],
+                std::slice::from_ref(&kept),
+                &ctx,
+            )
             .unwrap();
         assert_eq!(fake.reads.load(Ordering::SeqCst), 1, "not read again");
         assert_eq!(
@@ -1102,6 +1163,32 @@ mod tests {
             kept.image()
         );
         bench.erase(&fake, &later, &receipt, &ctx).unwrap();
+    }
+
+    #[test]
+    fn a_backup_covers_every_memory_asked_for() {
+        let fake = FakeBackend::socketed();
+        let (_dir, bench, session) = setup(&fake, TargetSpec::memory("ATMEGA328P"));
+        let both = [MemoryKind::Code, MemoryKind::Data];
+        let (steps, ctx) = recording();
+        let kept = bench
+            .read_kept(&fake, &session, MemoryKind::Data, &ctx)
+            .unwrap();
+        let receipt = bench
+            .backup_socketed(&fake, &session, &both, std::slice::from_ref(&kept), &ctx)
+            .unwrap();
+        // One read kept, one taken.
+        assert_eq!(fake.reads.load(Ordering::SeqCst), 2);
+        let regions: Vec<_> = receipt.files().iter().map(|file| file.region).collect();
+        assert_eq!(regions, both);
+        assert_ne!(receipt.files()[0].path, receipt.files()[1].path);
+        assert_eq!(steps.lock().unwrap().len(), 3, "started, then two files");
+        // Good for either.
+        for region in both {
+            bench
+                .write(&fake, &session, region, &[1; 64], &receipt, &ctx)
+                .unwrap();
+        }
     }
 
     #[test]
@@ -1118,7 +1205,7 @@ mod tests {
         let read = |session: &Session, region| {
             let before = fake.reads.load(Ordering::SeqCst);
             bench
-                .backup_socketed(&fake, session, region, Some(&kept), &ctx)
+                .backup_socketed(&fake, session, &[region], std::slice::from_ref(&kept), &ctx)
                 .unwrap();
             fake.reads.load(Ordering::SeqCst) - before
         };
@@ -1140,7 +1227,7 @@ mod tests {
         let (dir, bench, session) = setup(&fake, TargetSpec::memory("AT28C64"));
         let (steps, ctx) = recording();
         let receipt = bench
-            .backup_socketed(&fake, &session, MemoryKind::Code, None, &ctx)
+            .backup_socketed(&fake, &session, &[MemoryKind::Code], &[], &ctx)
             .unwrap();
         assert_eq!(receipt.waived(), Some(WaiveReason::BlankChip));
         assert_eq!(
@@ -1163,7 +1250,7 @@ mod tests {
             .open(&fake, &probe(), &TargetSpec::memory("AT28C64"), &ctx)
             .unwrap();
         let err = bench
-            .backup_socketed(&fake, &session, MemoryKind::Code, None, &ctx)
+            .backup_socketed(&fake, &session, &[MemoryKind::Code], &[], &ctx)
             .unwrap_err();
         assert!(matches!(err, EngineError::BackupFailed(_)), "{err:?}");
     }
@@ -1173,7 +1260,7 @@ mod tests {
         let fake = FakeBackend::ec();
         let (_dir, bench, session) = setup(&fake, ec_target());
         let err = bench
-            .backup_socketed(&fake, &session, MemoryKind::Code, None, &OpContext::new())
+            .backup_socketed(&fake, &session, &[MemoryKind::Code], &[], &OpContext::new())
             .unwrap_err();
         assert!(matches!(err, EngineError::BackupRequired(_)), "{err:?}");
         assert_eq!(fake.reads.load(Ordering::SeqCst), 0);
@@ -1188,9 +1275,15 @@ mod tests {
         );
         assert_eq!(
             json(BackupStep::Saved {
-                path: "/b/x.bin".into()
+                path: "/b/x.bin".into(),
+                region: MemoryKind::Data,
             }),
-            serde_json::json!({ "type": "backup", "step": "saved", "path": "/b/x.bin" })
+            serde_json::json!({
+                "type": "backup",
+                "step": "saved",
+                "path": "/b/x.bin",
+                "region": "data",
+            })
         );
         assert_eq!(
             json(BackupStep::Blank),

@@ -185,6 +185,10 @@ fn main() {
             "blank_check_error_is_an_error",
             blank_check_error_is_an_error,
         ),
+        (
+            "an_eeprom_write_leaves_the_rest_of_the_chip",
+            an_eeprom_write_leaves_the_rest_of_the_chip,
+        ),
         ("erase_runs_minus_e", erase_runs_minus_e),
         (
             "a_socket_write_through_the_bench_is_one_minipro_run",
@@ -1424,6 +1428,25 @@ fn the_bench_sends_each_programmer_its_algorithm_file() {
         ]
     );
     assert_eq!(t76.calls().len(), 1);
+}
+
+/// minipro erases the whole chip before a write unless it's told not to, and
+/// an EEPROM image must not cost the program.
+fn an_eeprom_write_leaves_the_rest_of_the_chip() {
+    let fake = Fake::new("write-eeprom").fixture("tl866ii_write_verify.stderr");
+    fake.engine()
+        .write(PART, MemoryKind::Data, &[1, 2, 3], &ctx())
+        .unwrap();
+    fake.engine()
+        .write(PART, MemoryKind::Code, &[1, 2, 3], &ctx())
+        .unwrap();
+    assert_eq!(
+        fake.calls(),
+        vec![
+            args(&["-p", PART, "-c", "data", "-e", "-w", "-"]),
+            args(&["-p", PART, "-c", "code", "-w", "-"]),
+        ]
+    );
 }
 
 fn erase_runs_minus_e() {

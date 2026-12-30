@@ -16,6 +16,8 @@
 // `?programmer=none` starts with nothing plugged in, `?programmer=t76`,
 // `t56` or `tl866ii` with another model, and `?firmware=old` with out-of-date
 // firmware. `?also=t76` plugs a second one in beside it, to pick between.
+// `?chip=mcu` puts an ATMEGA328P@DIP28 in the socket instead, which has
+// EEPROM beside its program.
 // The pretend T56 and T76 have no algorithm file until one is chosen
 // ("Choose file…" picks a pretend one; `?algorithms=installed` starts with
 // one where minipro looks).
@@ -152,7 +154,14 @@ export function previewSetup(): {
     alsoPlugged: params.has("also")
       ? [programmer(params, "also")].filter((p) => p !== null)
       : undefined,
-    socket: { chip: "W25Q32BV@SOIC8", memory: onChip },
+    socket:
+      params.get("chip") === "mcu"
+        ? {
+            chip: "ATMEGA328P@DIP28",
+            memory: onChip.slice(0, 32_768),
+            eeprom: onChip.slice(0x8000, 0x8400),
+          }
+        : { chip: "W25Q32BV@SOIC8", memory: onChip },
     files: {
       "/preview/firmware.bin": file,
       "/preview/short.bin": file.slice(0, 1024),

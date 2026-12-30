@@ -275,7 +275,7 @@ pub async fn detect(
     // Busy means it never ran, and another operation is on the old one.
     if !matches!(&detected, Err(err) if err.kind == "busy") {
         ops.set_usb(usb);
-        ops.take_read();
+        ops.take_reads();
     }
     let (info, _build) = detected?;
     ops.set_programmer(&info.programmer);
@@ -317,7 +317,7 @@ pub async fn detect_spi(
         ))
     })?;
     // Asking what's in the socket: it may not be what was read before.
-    ops.take_read();
+    ops.take_reads();
     run_op(
         &ops,
         op_id,
@@ -342,21 +342,65 @@ pub enum BackupChoice {
     Skip,
 }
 
-/// Do what `choice` says about a backup of `region`, and return the receipt
-/// the bench wants before it writes or erases.
+/// What's about to happen to the chip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Change {
+    Write(MemoryKind),
+    Erase,
+}
+
+impl Change {
+    /// The memories that may not come out of it as they were. minipro erases
+    /// the whole chip before it writes the main memory, and that usually
+    /// takes the EEPROM too. It leaves the rest alone when it writes the
+    /// EEPROM.
+    fn puts_at_risk(self, has_eeprom: bool) -> &'static [MemoryKind] {
+        match self {
+            Change::Write(MemoryKind::Data) => &[MemoryKind::Data],
+            _ if has_eeprom => &[MemoryKind::Code, MemoryKind::Data],
+            _ => &[MemoryKind::Code],
+        }
+    }
+}
+
+/// Whether the session's chip has EEPROM, by minipro's database. Not knowing
+/// is a failed backup: guessing "no" would lose it without a word.
+fn has_eeprom(backend: &MiniproBackend, session: &Session) -> EngineResult<bool> {
+    let programmer = match session.probe() {
+        Probe::Xgecu { model: Some(model) } => Programmer::from_model(model),
+        _ => None,
+    };
+    let part = &session.target().part;
+    backend
+        .engine(session.probe())?
+        .chip_info(
+            // Nothing detected goes to the build that drives a T48.
+            programmer.unwrap_or(Programmer::T48),
+            part,
+            &OpContext::new(),
+        )
+        .map(|info| info.eeprom.is_some())
+        .map_err(|err| {
+            EngineError::BackupFailed(format!("couldn't look up what memories {part} has: {err}"))
+        })
+}
+
+/// The receipt a write or erase needs, by what the user chose to do about a
+/// backup.
 fn receipt_for(
     choice: BackupChoice,
-    kept: Option<&ChipRead>,
+    kept: &[ChipRead],
     (bench, backend, session): (&Bench, &MiniproBackend, &Session),
-    region: MemoryKind,
+    change: Change,
     ctx: &OpContext,
 ) -> EngineResult<BackupReceipt> {
     let kept = match choice {
         BackupChoice::Skip => return bench.waive_with_confirmation(backend, session),
-        BackupChoice::Read => None,
+        BackupChoice::Read => &[],
         BackupChoice::LastRead => kept,
     };
-    bench.backup_socketed(backend, session, region, kept, ctx)
+    let eeprom = change != Change::Write(MemoryKind::Data) && has_eeprom(backend, session)?;
+    bench.backup_socketed(backend, session, change.puts_at_risk(eeprom), kept, ctx)
 }
 
 /// Read `kind` memory of `part` (`-r -`). The read is kept, so a write or
@@ -388,7 +432,9 @@ async fn read_chip<S>(
 where
     S: Fn(ProgressEvent) + Send + Sync + 'static,
 {
-    ops.take_read();
+    // Forgotten until this one is in: a read that fails may be a chip that
+    // isn't the one read before.
+    let earlier = ops.take_reads();
     let read = run_on_chip(
         ops,
         part,
@@ -400,7 +446,7 @@ where
     )
     .await?;
     let image = read.image().to_vec();
-    ops.keep_read(read);
+    ops.keep_read(read, earlier);
     Ok(image)
 }
 
@@ -448,7 +494,7 @@ async fn write_chip<S>(
 where
     S: Fn(ProgressEvent) + Send + Sync + 'static,
 {
-    let kept = ops.take_read();
+    let kept = ops.take_reads();
     run_on_chip(
         ops,
         part,
@@ -458,7 +504,7 @@ where
         sink,
         move |bench, backend, session, ctx| {
             let on = (bench, backend, session);
-            let receipt = receipt_for(backup, kept.as_ref(), on, kind, ctx)?;
+            let receipt = receipt_for(backup, &kept, on, Change::Write(kind), ctx)?;
             bench.write(backend, session, kind, &data, &receipt, ctx)
         },
     )
@@ -512,7 +558,8 @@ pub async fn blank_check(
     .await
 }
 
-/// Erase `part` (`-E`), after a backup of its main memory. `backup` is as
+/// Erase `part` (`-E`), after a backup of its main memory and any
+/// EEPROM. `backup` is as
 /// for [`write`].
 #[tauri::command]
 pub async fn erase(
@@ -542,7 +589,7 @@ async fn erase_chip<S>(
 where
     S: Fn(ProgressEvent) + Send + Sync + 'static,
 {
-    let kept = ops.take_read();
+    let kept = ops.take_reads();
     run_on_chip(
         ops,
         part,
@@ -552,7 +599,7 @@ where
         sink,
         move |bench, backend, session, ctx| {
             let on = (bench, backend, session);
-            let receipt = receipt_for(backup, kept.as_ref(), on, MemoryKind::Code, ctx)?;
+            let receipt = receipt_for(backup, &kept, on, Change::Erase, ctx)?;
             bench.erase(backend, session, &receipt, ctx)
         },
     )
@@ -1518,15 +1565,26 @@ mod tests {
         use crate::session_commands::tests::with_a_flashrom::write_executable;
 
         /// `-r` prints what's in `chip`, `-w` replaces it, `-E` empties it to
-        /// FF. A `fail-read` or `fail-write` file makes that one fail.
+        /// FF. A `fail-read` or `fail-write` file makes that one fail. `-d`
+        /// describes an ATmega328P (with EEPROM, kept in `eeprom`) or a plain
+        /// memory, and fails for a `nameless` one. As with the real thing, a
+        /// write empties the whole chip first unless it's given `-e`.
         const SCRIPT: &str = r#"#!/bin/sh
 here="${0%/*}"
+what=chip; name=
+case " $* " in *" -c data "*) what=eeprom; name="-eeprom" ;; esac
 case " $* " in
-  *" -r "*) echo read >> "$here/log"
-    if [ -e "$here/fail-read" ]; then echo "Read failed" >&2; exit 1; fi
-    cat "$here/chip" ;;
-  *" -w "*) echo write >> "$here/log"; cat > "$here/chip" ;;
-  *" -E "*) echo erase >> "$here/log"; printf '\377\377\377\377' > "$here/chip" ;;
+  *" -d nameless"*) echo "nothing known" >&2; exit 1 ;;
+  *" -d ATMEGA"*) printf 'Name: ATMEGA328P\nMemory: 4 Bytes + 4 Bytes\nProtocol: 0x1d\n' >&2 ;;
+  *" -d "*) printf 'Name: AT28C64\nMemory: 4 Bytes\nProtocol: 0x06\n' >&2 ;;
+  *" -r "*) echo "read$name" >> "$here/log"
+    if [ -e "$here/fail-read$name" ]; then echo "Read failed" >&2; exit 1; fi
+    cat "$here/$what" ;;
+  *" -w "*) echo "write$name" >> "$here/log"
+    case " $* " in *" -e "*) ;; *) printf '\377\377\377\377' | tee "$here/chip" > "$here/eeprom" ;; esac
+    cat > "$here/$what" ;;
+  *" -E "*) echo erase >> "$here/log"
+    printf '\377\377\377\377' | tee "$here/chip" > "$here/eeprom" ;;
 esac
 "#;
 
@@ -1541,6 +1599,7 @@ esac
                 let minipro = dir.path().join("minipro");
                 write_executable(&minipro, SCRIPT);
                 std::fs::write(dir.path().join("chip"), "old!").unwrap();
+                std::fs::write(dir.path().join("eeprom"), "keys").unwrap();
                 let ops = DeviceOps::default();
                 ops.set_minipro_path(Some(minipro));
                 ops.set_backup_dir(dir.path().join("backups"));
@@ -1548,10 +1607,14 @@ esac
             }
 
             fn read(&self, part: &str) -> CommandResult<Vec<u8>> {
+                self.read_kind(part, MemoryKind::Code)
+            }
+
+            fn read_kind(&self, part: &str, kind: MemoryKind) -> CommandResult<Vec<u8>> {
                 tauri::async_runtime::block_on(read_chip(
                     &self.ops,
                     part.into(),
-                    MemoryKind::Code,
+                    kind,
                     Overrides::default(),
                     None,
                     "read".into(),
@@ -1560,10 +1623,20 @@ esac
             }
 
             fn write(&self, data: &str, backup: BackupChoice) -> CommandResult<()> {
+                self.write_kind("AT28C64", MemoryKind::Code, data, backup)
+            }
+
+            fn write_kind(
+                &self,
+                part: &str,
+                kind: MemoryKind,
+                data: &str,
+                backup: BackupChoice,
+            ) -> CommandResult<()> {
                 tauri::async_runtime::block_on(write_chip(
                     &self.ops,
-                    "AT28C64".into(),
-                    MemoryKind::Code,
+                    part.into(),
+                    kind,
                     data.into(),
                     backup,
                     Overrides::default(),
@@ -1574,9 +1647,13 @@ esac
             }
 
             fn erase(&self, backup: BackupChoice) -> CommandResult<()> {
+                self.erase_part("AT28C64", backup)
+            }
+
+            fn erase_part(&self, part: &str, backup: BackupChoice) -> CommandResult<()> {
                 tauri::async_runtime::block_on(erase_chip(
                     &self.ops,
-                    "AT28C64".into(),
+                    part.into(),
                     backup,
                     Overrides::default(),
                     None,
@@ -1595,6 +1672,10 @@ esac
 
             fn chip(&self) -> Vec<u8> {
                 std::fs::read(self.dir.path().join("chip")).unwrap()
+            }
+
+            fn eeprom(&self) -> Vec<u8> {
+                std::fs::read(self.dir.path().join("eeprom")).unwrap()
             }
 
             /// What's in every backup, in no order that matters.
@@ -1665,6 +1746,63 @@ esac
             assert_eq!(err.kind, "backup_failed");
             assert_eq!(rig.ran(), ["read"]);
             assert_eq!(rig.chip(), b"old!");
+        }
+
+        const MCU: &str = "ATMEGA328P";
+
+        #[test]
+        fn a_write_or_erase_that_takes_the_eeprom_backs_it_up_too() {
+            let rig = Rig::new();
+            rig.write_kind(MCU, MemoryKind::Code, "new!", BackupChoice::Read)
+                .unwrap();
+            assert_eq!(rig.ran(), ["read", "read-eeprom", "write"]);
+            assert_eq!(rig.backups(), [b"keys", b"old!"]);
+            assert_eq!(rig.eeprom(), [0xFF; 4], "gone from the chip");
+
+            // Blank now, so the erase saves only the program.
+            rig.erase_part(MCU, BackupChoice::Read).unwrap();
+            assert_eq!(rig.ran(), ["read", "read-eeprom", "erase"]);
+            assert_eq!(rig.backups(), [b"keys", b"new!", b"old!"]);
+        }
+
+        #[test]
+        fn an_eeprom_write_keeps_the_program_and_backs_up_only_itself() {
+            let rig = Rig::new();
+            rig.write_kind(MCU, MemoryKind::Data, "lock", BackupChoice::Read)
+                .unwrap();
+            assert_eq!(rig.ran(), ["read-eeprom", "write-eeprom"]);
+            assert_eq!(rig.chip(), b"old!");
+            assert_eq!(rig.eeprom(), b"lock");
+            assert_eq!(rig.backups(), [b"keys"]);
+        }
+
+        #[test]
+        fn reads_of_both_memories_are_the_backup_of_both() {
+            let rig = Rig::new();
+            rig.read(MCU).unwrap();
+            rig.read_kind(MCU, MemoryKind::Data).unwrap();
+            rig.erase_part(MCU, BackupChoice::LastRead).unwrap();
+            assert_eq!(rig.ran(), ["read", "read-eeprom", "erase"]);
+            assert_eq!(rig.backups(), [b"keys", b"old!"]);
+
+            // With one of them, the other is read.
+            rig.read(MCU).unwrap();
+            rig.erase_part(MCU, BackupChoice::LastRead).unwrap();
+            assert_eq!(rig.ran(), ["read", "read-eeprom", "erase"]);
+        }
+
+        #[test]
+        fn nothing_changes_when_the_eeprom_cant_be_backed_up_or_looked_up() {
+            let rig = Rig::new();
+            std::fs::write(rig.dir.path().join("fail-read-eeprom"), "").unwrap();
+            rig.erase_part(MCU, BackupChoice::Read).unwrap_err();
+            assert_eq!(rig.ran(), ["read", "read-eeprom"]);
+            assert!(rig.backups().is_empty(), "half a backup isn't left behind");
+
+            let err = rig.erase_part("nameless", BackupChoice::Read).unwrap_err();
+            assert_eq!(err.kind, "backup_failed");
+            assert!(rig.ran().is_empty());
+            assert_eq!((rig.chip(), rig.eeprom()), (b"old!".into(), b"keys".into()));
         }
 
         #[test]

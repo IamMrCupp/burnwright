@@ -9,6 +9,7 @@ import {
   detectedAlgorithmUser,
   programmerAmongSeveral,
   operationAvailability,
+  selectedEeprom,
   selectedInfo,
   spiSpeedFor,
   unsavedBuffer,
@@ -130,7 +131,7 @@ export function DeviceScreen({
         bufferLength: state.buffer?.bytes.length ?? null,
         availability: info ? availabilityWarning(info, programmer) : null,
         programmer: programmerAmongSeveral(state),
-        dataMemory: info?.memory?.data_sizes.some((size) => size > 0) ?? false,
+        eeprom: selectedEeprom(state) !== null,
       })
     : null;
 
@@ -190,6 +191,9 @@ export function DeviceScreen({
         key="buffer"
         grip={main.grips.buffer}
         buffer={state.buffer}
+        region={state.region}
+        hasEeprom={selectedEeprom(state) !== null}
+        onRegion={controller.chooseRegion}
         unsaved={unsavedBuffer(state.buffer)}
         size={stableSize}
         chip={chipName}

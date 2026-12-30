@@ -42,7 +42,7 @@ struct Inner {
     backup_dir: Option<PathBuf>,
     flashrom_path: Option<PathBuf>,
     sessions: Vec<Session>,
-    last_read: Option<ChipRead>,
+    last_reads: Vec<ChipRead>,
 }
 
 /// A running operation and the device it holds.
@@ -276,16 +276,22 @@ impl DeviceOps {
     }
 
     /// Keep a read of the chip in the socket, to be the backup if a write
-    /// or erase comes next. One at a time.
-    pub fn keep_read(&self, read: ChipRead) {
-        self.lock().last_read = Some(read);
+    /// or erase comes next. `earlier` is what [`take_reads`](Self::take_reads)
+    /// gave before it: a read of another memory of the same part stays.
+    pub fn keep_read(&self, read: ChipRead, earlier: Vec<ChipRead>) {
+        let mut reads: Vec<_> = earlier
+            .into_iter()
+            .filter(|kept| kept.goes_with(&read))
+            .collect();
+        reads.push(read);
+        self.lock().last_reads = reads;
     }
 
-    /// Hand over the kept read and forget it. A detect, an SPI flash
+    /// Hand over the kept reads and forget them. A detect, an SPI flash
     /// detect, a write and an erase all do: after any of them the chip may
     /// hold something else, or be a different one.
-    pub fn take_read(&self) -> Option<ChipRead> {
-        self.lock().last_read.take()
+    pub fn take_reads(&self) -> Vec<ChipRead> {
+        std::mem::take(&mut self.lock().last_reads)
     }
 
     /// The flashrom path set in the app, if any.
