@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/IamMrCupp/burnwright/compare/v0.36.0...v0.37.0) (2026-12-30)
+
+
+### Features
+
+* **buffer:** compare the buffer with a second file ([#248](https://github.com/IamMrCupp/burnwright/issues/248)) ([1772cdf](https://github.com/IamMrCupp/burnwright/commit/1772cdfea5e500c922b59b15e5aada08d07f4c5a))
+
 ## [0.36.0](https://github.com/IamMrCupp/burnwright/compare/v0.35.0...v0.36.0) (2026-12-30)
 
 
