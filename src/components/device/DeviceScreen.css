@@ -587,6 +587,8 @@
 
 .logic-wrong {
   outline: 1px solid var(--bw-danger, var(--bw-warning));
+  /* Inside the cell: outside it, the header and the table's edge cut it off. */
+  outline-offset: -1px;
   color: var(--bw-danger, var(--bw-warning));
   font-weight: 700;
 }

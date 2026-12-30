@@ -29,7 +29,7 @@ const CHIP = ["Auto", "=W25Q32BV@SOIC8"];
 /**
  * What to take. `steps` are button names to press in order: `=` in front
  * matches the start of any clickable thing, `wait:` waits for text,
- * `tick` ticks the wiring checklist. `pick` picks the pretend chip, `read`
+ * `tick` ticks the wiring checklist, `find:` picks a chip by searching for it. `pick` picks the pretend chip, `read`
  * also reads and verifies it. `crop` keeps only the panel with that label.
  */
 const SHOTS = {
@@ -48,6 +48,7 @@ const SHOTS = {
     height: 668,
     scale: 1.5625,
   },
+  "logic-test": { query: "?chip=logic", steps: ["wait:firmware", "find:7400", "Test", "wait:7400 failed"], dark: true, height: 640 },
   "laptop-ec": { steps: ["Laptop EC", "wait:CH341A connected", "tick", "Identify", "wait:answered", "Back up", "wait:Backup saved"], dark: true },
 };
 
@@ -130,6 +131,19 @@ async function step(page, name) {
     return page.run('document.querySelectorAll("[aria-label=Wiring] input[type=checkbox]").forEach((box) => box.click())');
   }
   if (name.startsWith("wait:")) return page.see(name.slice(5));
+  if (name.startsWith("find:")) {
+    const part = name.slice(5);
+    await page.run(`(() => {
+      const box = document.querySelector("[aria-label=Chip] input[role=combobox]");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(box, ${JSON.stringify(part)});
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      box.focus();
+    })()`);
+    await page.until(`Boolean(document.querySelector("[role=option]"))`, `a chip called ${part}`);
+    await page.run(`document.querySelector("[aria-label=Chip] input[role=combobox]").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
+    return page.see("Clear chip");
+  }
   return page.press(name);
 }
 
