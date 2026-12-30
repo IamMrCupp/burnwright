@@ -169,6 +169,8 @@ the operations turn into one button, **Test**. minipro runs the chip through
 its truth table, and you get a verdict and a grid: a row for each step, a column
 for each pin, with the wrong ones marked.
 
+![A 7400 that failed: a row per step, a column per pin, and pin 6 marked wrong in all four](images/logic-test.png)
+
 - **Pick the right part.** The test powers the pins that part uses, so the wrong
   number can put 5 V somewhere it shouldn't go.
 - **Every output wrong?** It's more likely an empty socket, a chip the wrong way
