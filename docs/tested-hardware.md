@@ -61,7 +61,9 @@ few things to know about them:
   chip was backed up when it wasn't
   ([#278](https://github.com/IamMrCupp/burnwright/issues/278)), and call an
   erased ATmega328P not blank
-  ([#279](https://github.com/IamMrCupp/burnwright/issues/279)).
+  ([#279](https://github.com/IamMrCupp/burnwright/issues/279)). 0.38.2 fixes
+  both, checked on the same chip: it won't erase a locked one until you say to go
+  without a backup, and the blank check passes after the erase.
 
 On macOS, a T76 has been found and identified, but only with an empty socket.
 Your chip could be the next row.
