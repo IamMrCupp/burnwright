@@ -55,8 +55,13 @@ few things to know about them:
   ([#274](https://github.com/IamMrCupp/burnwright/issues/274)). The erase still
   does that, but 0.38.1 puts them back. minipro read `62`, `D9` and `FF` after an
   erase, and again after a program write.
-- **Its EEPROM and a plain fuse write were checked too**, the EEPROM on 0.38.0.
-  Lock bits weren't.
+- **Its EEPROM, fuses and lock bits were checked too**, the EEPROM on 0.38.0.
+  Locked with `FC`, it read back as all `FF`. An erase unlocked it, and it took
+  the program again. That found two more bugs: 0.38.1 and earlier say a locked
+  chip was backed up when it wasn't
+  ([#278](https://github.com/IamMrCupp/burnwright/issues/278)), and call an
+  erased ATmega328P not blank
+  ([#279](https://github.com/IamMrCupp/burnwright/issues/279)).
 
 On macOS, a T76 has been found and identified, but only with an empty socket.
 Your chip could be the next row.

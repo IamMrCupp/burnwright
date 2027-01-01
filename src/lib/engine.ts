@@ -349,7 +349,9 @@ export type ProgressEvent =
   /** Where the backup before a write or erase stands. burnwright's own, not minipro's. */
   | ({ type: "backup" } & BackupStep)
   /** An erase, or the one before a write, may have changed the fuses. burnwright's own too. */
-  | ({ type: "fuses" } & FuseStep);
+  | ({ type: "fuses" } & FuseStep)
+  /** The memory just read came back blank because the chip is locked. burnwright's own too. */
+  | { type: "read_locked" };
 
 /**
  * How the fuses came out of an erase (mirrors `engine::FuseStep`). `was` is
@@ -382,6 +384,16 @@ export type BackupStep =
  * changed or swapped it: then the chip is read after all.
  */
 export type BackupChoice = "read" | "last_read" | "skip";
+
+/** What a blank check found (mirrors `engine::BlankCheck`). */
+export interface BlankCheck {
+  /** Every memory reads as erased. */
+  memory: boolean;
+  /** The lock bits are set, and a locked chip can read as erased when it isn't. */
+  lock_set: boolean;
+  /** The fuses or user ID aren't minipro's defaults. They're settings, not data. */
+  settings_changed: boolean;
+}
 
 /** A device operation (mirrors `engine::Operation`). */
 export type Operation =
@@ -438,6 +450,8 @@ export type EngineErrorKind =
   | "backup_required"
   /** Taking a backup failed; nothing was written. */
   | "backup_failed"
+  /** The chip is locked and can't be read, so can't be backed up; nothing was written. */
+  | "chip_locked"
   /** Two reads of an in-circuit chip differed, so neither was kept as a backup. */
   | "inconsistent_reads"
   /** The chip answering now isn't the one that was backed up. */
@@ -1063,8 +1077,8 @@ export const engine = {
     options?: OperationOptions,
   ): Promise<void> =>
     chipOp("verify", { part, kind, data: toByteArray(data) }, options),
-  /** Blank-check every region of `part`: `true` if blank. */
-  blankCheck: (part: string, options?: OperationOptions): Promise<boolean> =>
+  /** Blank-check every region of `part`. */
+  blankCheck: (part: string, options?: OperationOptions): Promise<BlankCheck> =>
     chipOp("blank_check", { part }, options),
   /** Erase `part`, after a backup like `write`'s. */
   erase: (part: string, options?: ChangeOptions): Promise<void> =>

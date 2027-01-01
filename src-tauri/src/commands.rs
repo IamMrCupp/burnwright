@@ -47,11 +47,11 @@ use std::path::PathBuf;
 use engine::diagnose::Diagnosis;
 use engine::{
     AlgorithmFile, AlgorithmSearch, AlgorithmUser, AttachedProgrammer, BackupReceipt, Bench,
-    ChipCatalog, ChipCheck, ChipInfo, ChipList, ChipRead, ChipSearch, DeviceInfo, DeviceState,
-    Engine, EngineError, EngineResult, Fuse, FuseFamily, FuseSection, FuseSet, FuseStep,
-    ImageFormat, LogicTest, MemoryKind, MiniproBackend, MiniproBuild, MiniproEngine, MiniproRoutes,
-    MiniproSource, OpContext, Overrides, Probe, Programmer, ProgressEvent, Session, SpiDetect,
-    SpiPins, SpiSpeed,
+    BlankCheck, ChipCatalog, ChipCheck, ChipInfo, ChipList, ChipRead, ChipSearch, DeviceInfo,
+    DeviceState, Engine, EngineError, EngineResult, Fuse, FuseFamily, FuseSection, FuseSet,
+    FuseStep, ImageFormat, LogicTest, MemoryKind, MiniproBackend, MiniproBuild, MiniproEngine,
+    MiniproRoutes, MiniproSource, OpContext, Overrides, Probe, Programmer, ProgressEvent, Session,
+    SpiDetect, SpiPins, SpiSpeed,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -68,7 +68,7 @@ pub struct CommandError {
     /// `unusable_algorithms`, `unsupported_programmer`, `busy`, `cancelled`
     /// or `not_implemented`. The backup layer (`engine::Bench`) adds
     /// `unsupported`, `backup_required`, `backup_failed`,
-    /// `inconsistent_reads` and `target_changed`, the flashrom backend
+    /// `chip_locked`, `inconsistent_reads` and `target_changed`, the flashrom backend
     /// `flashrom`, `flashrom_not_found` and `no_chip`, and the scan of a dump
     /// (`inspect_commands`) `scan_failed`.
     pub kind: &'static str,
@@ -99,6 +99,7 @@ impl From<EngineError> for CommandError {
             EngineError::Unsupported(_) => ("unsupported", None),
             EngineError::BackupRequired(_) => ("backup_required", None),
             EngineError::BackupFailed(_) => ("backup_failed", None),
+            EngineError::ChipLocked(_) => ("chip_locked", None),
             EngineError::InconsistentReads { .. } => ("inconsistent_reads", None),
             EngineError::TargetChanged { .. } => ("target_changed", None),
             EngineError::Flashrom(_) => ("flashrom", None),
@@ -461,8 +462,22 @@ fn receipt_for(
     } else {
         Extra::default()
     };
+    let mut kept = kept.to_vec();
+    if extra.fuses_should_survive {
+        // First, since a locked AVR reads as blank: what's read after this
+        // would pass for a chip with nothing to lose (#278).
+        match bench.read_kept(backend, session, MemoryKind::Config, ctx) {
+            Ok(fuses) if FuseSet::parse(fuses.image())?.avr_reads_locked() => {
+                return Err(EngineError::ChipLocked(session.target().part.clone()));
+            }
+            Ok(fuses) => kept.push(fuses),
+            // The backup does without them.
+            Err(EngineError::Unsupported(_)) => {}
+            Err(err) => return Err(err),
+        }
+    }
     let receipt =
-        bench.backup_socketed(backend, session, &change.puts_at_risk(extra), kept, ctx)?;
+        bench.backup_socketed(backend, session, &change.puts_at_risk(extra), &kept, ctx)?;
     // No file: minipro has no fuses for this one after all.
     let saved = receipt
         .files()
@@ -723,12 +738,36 @@ where
         overrides,
         spi_speed,
         sink,
-        move |bench, backend, session, ctx| bench.read_kept(backend, session, kind, ctx),
+        move |bench, backend, session, ctx| {
+            let read = bench.read_kept(backend, session, kind, ctx)?;
+            if kind != MemoryKind::Config
+                && read.image().iter().all(|&byte| byte == 0xFF)
+                && is_read_locked(bench, backend, session, ctx)
+            {
+                ctx.emit(ProgressEvent::ReadLocked);
+            }
+            Ok(read)
+        },
     )
     .await?;
     let image = read.image().to_vec();
     ops.keep_read(read, earlier);
     Ok(image)
+}
+
+/// Whether the chip is an AVR that's locked against reading. `false` when
+/// there's no telling: the read this is about worked either way.
+fn is_read_locked(
+    bench: &Bench,
+    backend: &MiniproBackend,
+    session: &Session,
+    ctx: &OpContext,
+) -> bool {
+    extra_of(backend, session).is_ok_and(|extra| extra.fuses_should_survive)
+        && bench
+            .read(backend, session, MemoryKind::Config, ctx)
+            .and_then(|text| FuseSet::parse(&text))
+            .is_ok_and(|fuses| fuses.avr_reads_locked())
 }
 
 /// Write `data` to `kind` memory of `part` (`-w -`); minipro verifies after.
@@ -818,7 +857,7 @@ pub async fn verify(
     .await
 }
 
-/// Blank-check `part` (`-b`): `true` if blank.
+/// Blank-check `part` (`-b`).
 #[tauri::command]
 pub async fn blank_check(
     ops: State<'_, DeviceOps>,
@@ -827,7 +866,7 @@ pub async fn blank_check(
     spi_speed: Option<SpiSpeed>,
     op_id: String,
     on_progress: Channel<ProgressEvent>,
-) -> CommandResult<bool> {
+) -> CommandResult<BlankCheck> {
     run_on_chip(
         &ops,
         part,
@@ -2257,13 +2296,87 @@ esac
             // And looks at them again after, to find them as they were.
             assert_eq!(
                 rig.ran(),
-                ["read", "read-eeprom", "read-fuses", "erase", "read-fuses"]
+                ["read-fuses", "read", "read-eeprom", "erase", "read-fuses"]
             );
             assert_eq!(rig.fuse_backups(), [ALL_FUSES]);
             assert!(rig.fuse_steps().is_empty());
             // A plain memory has none.
             rig.erase(BackupChoice::Read).unwrap();
             assert!(!rig.ran().contains(&"read-fuses".to_string()));
+        }
+
+        /// A chip with a program on it, as it reads once it's locked.
+        fn locked() -> Rig {
+            let rig = Rig::bundled();
+            rig.put("lock", "lock = 0xfc\n");
+            for memory in ["chip", "eeprom"] {
+                std::fs::write(rig.dir.path().join(memory), [0xFF; 4]).unwrap();
+            }
+            rig
+        }
+
+        #[test]
+        fn a_locked_chip_is_never_called_backed_up() {
+            let rig = locked();
+            let erase = rig.erase_part(MCU, BackupChoice::Read).unwrap_err();
+            let write = rig
+                .write_kind(MCU, MemoryKind::Code, "new!", BackupChoice::Read)
+                .unwrap_err();
+            // Nor by way of a read that came back blank.
+            rig.read(MCU).unwrap();
+            rig.read_kind(MCU, MemoryKind::Data).unwrap();
+            let after_reads = rig.erase_part(MCU, BackupChoice::LastRead).unwrap_err();
+            for err in [erase, write, after_reads] {
+                assert_eq!(err.kind, "chip_locked");
+            }
+            let ran = rig.ran();
+            assert!(
+                !ran.contains(&"erase".into()) && !ran.contains(&"write".into()),
+                "{ran:?}"
+            );
+            assert!(rig.backups().is_empty() && rig.fuse_backups().is_empty());
+
+            rig.erase_part(MCU, BackupChoice::Skip).unwrap();
+            assert_eq!(rig.ran(), ["read-fuses", "erase", "read-fuses"]);
+        }
+
+        #[test]
+        fn a_blank_read_says_when_the_chip_is_locked() {
+            let said = |rig: &Rig, part: &str| {
+                let seen = std::sync::Arc::new(std::sync::Mutex::new(false));
+                let flag = seen.clone();
+                tauri::async_runtime::block_on(read_chip(
+                    &rig.ops,
+                    part.into(),
+                    MemoryKind::Code,
+                    Overrides::default(),
+                    None,
+                    "read".into(),
+                    move |event| {
+                        if event == ProgressEvent::ReadLocked {
+                            *flag.lock().unwrap() = true;
+                        }
+                    },
+                ))
+                .unwrap();
+                *seen.lock().unwrap()
+            };
+            let rig = locked();
+            assert!(said(&rig, MCU));
+            // A plain memory has no lock bits to ask about.
+            rig.ran();
+            assert!(!said(&rig, "AT28C64"));
+            assert_eq!(rig.ran(), ["read"]);
+            rig.put("lock", "lock = 0xff\n");
+            assert!(!said(&rig, MCU), "blank, and open");
+            // Not being able to ask doesn't spoil the read.
+            rig.put("fail-read-fuses", "");
+            assert!(!said(&rig, MCU));
+            // With something on it there's no need to ask.
+            rig.put("chip", "old!");
+            rig.ran();
+            assert!(!said(&rig, MCU));
+            assert_eq!(rig.ran(), ["read"]);
         }
 
         const FUSES: &str = "lfuse = 0x62\nhfuse = 0xd9\n";
@@ -2291,12 +2404,12 @@ esac
         #[test]
         fn fuses_an_erase_changed_are_put_back() {
             let rig = upsetting();
-            rig.put("lock", "lock = 0xfc\n");
+            rig.put("lock", "lock = 0xfe\n");
             rig.erase_part(MCU, BackupChoice::Read).unwrap();
             let after = ["erase", "read-fuses", "write-fuses", "verify-fuses"];
             assert_eq!(rig.ran()[3..], after);
             assert_eq!(rig.get("fuses"), FUSES);
-            assert_eq!(rig.get("lock"), "lock = 0xfc\n", "not ours to write");
+            assert_eq!(rig.get("lock"), "lock = 0xfe\n", "not ours to write");
             assert_eq!(rig.fuse_steps(), [restored()]);
 
             // A program write erases first; an EEPROM write doesn't.

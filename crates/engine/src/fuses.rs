@@ -113,6 +113,21 @@ impl FuseSet {
             FuseSection::Lock => &self.lock,
         }
     }
+
+    /// Whether an AVR's lock bits stop its memories being read. The chip
+    /// doesn't say so: it hands back `FF` for every byte, as if blank, and
+    /// minipro ends well (#278).
+    ///
+    /// It takes both lock bits, LB1 and LB2. One of them only stops writes,
+    /// and the rest are about the boot loader. They're bits 0 and 1 on most
+    /// AVRs, and 1 and 2 on the AT90S and the oldest ATtinys. minipro knows
+    /// which (the masks in `infoic.xml`) and doesn't tell, so either pair
+    /// counts.
+    pub fn avr_reads_locked(&self) -> bool {
+        self.lock
+            .iter()
+            .any(|lock| lock.value & 0b011 == 0 || lock.value & 0b110 == 0)
+    }
 }
 
 fn parse_line(line: &str) -> Option<Fuse> {
@@ -206,6 +221,25 @@ mod tests {
         ] {
             assert!(FuseSet::parse(bad.as_bytes()).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn only_both_lock_bits_stop_an_avr_being_read() {
+        let locked = |value| {
+            FuseSet {
+                lock: vec![fuse("lock", value, 2)],
+                ..FuseSet::default()
+            }
+            .avr_reads_locked()
+        };
+        // An ATmega328P's, and an AT90S's.
+        assert!(locked(0xfc) && locked(0xc0) && locked(0xf9));
+        // Open, no more writes, an Arduino's boot loader, and an AT90S with
+        // no more writes.
+        for open in [0xff, 0xfe, 0xcf, 0x0f, 0xfd] {
+            assert!(!locked(open), "{open:#x}");
+        }
+        assert!(!FuseSet::default().avr_reads_locked());
     }
 
     #[test]

@@ -1187,10 +1187,12 @@ export class DeviceController {
     let saved: BackupResult = null;
     // The same for what an erase did to the fuses.
     let fuses = null as FuseStep | null;
+    let readLocked = false;
 
     const options: OperationOptions = {
       onProgress: (event) => {
         if (event.type === "fuses") fuses = event;
+        if (event.type === "read_locked") readLocked = true;
         if (event.type === "backup" && event.step !== "started") {
           // Before the log names it.
           if (event.step === "saved") pathMasker.remember(event.path);
@@ -1216,6 +1218,7 @@ export class DeviceController {
             name,
             bytes.length,
             region === "data" ? info.eeprom : (info.memory?.bytes ?? null),
+            readLocked,
           );
           break;
         }

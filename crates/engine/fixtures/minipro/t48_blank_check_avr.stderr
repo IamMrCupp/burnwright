@@ -1,0 +1,13 @@
+Found T48 01.1.32 (0x120)
+Warning: T48 support is not yet complete!
+Device code: 46A16257
+Serial code: HSSCVO9LARFMOYKYOMVE5123
+USB speed: 480Mbps (USB 2.0)
+Chip ID: 0x1E950F  OK
+[KReading Code...   0%[KReading Code...  25%[KReading Code...  50%[KReading Code...  75%[KReading Code...  1.12Sec  OK
+Code memory section is blank.
+[KReading Data...   0%[KReading Data...  25%[KReading Data...  50%[KReading Data...  75%[KReading Data...  0.03Sec  OK
+Data memory section is blank.
+Fuse bits aren't in their default value!
+User ID section is not blank!
+Lock bits are in their default value.

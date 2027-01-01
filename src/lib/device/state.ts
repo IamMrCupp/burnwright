@@ -938,6 +938,7 @@ function applyProgress(state: DeviceState, event: ProgressEvent): DeviceState {
     }
     // The outcome says it.
     case "fuses":
+    case "read_locked":
       return state;
     case "backup": {
       const next: DeviceState = running

@@ -7,6 +7,7 @@ import {
   isEngineError,
   programmerFromModel,
   type BackupStep,
+  type BlankCheck,
   type ChipCheck,
   type EngineErrorKind,
   type Fuse,
@@ -77,8 +78,29 @@ function blankIdHint(programmer: string | null): string {
     : BLANK_ID_HINT;
 }
 
-/** A read that worked: `length` bytes are now the buffer. */
-export function readOutcome(chip: string, length: number, expected: number | null): Outcome {
+/**
+ * A read that worked: `length` bytes are now the buffer. `locked` is whether
+ * they're all `FF` because the chip's lock bits stop it being read.
+ */
+export function readOutcome(
+  chip: string,
+  length: number,
+  expected: number | null,
+  locked = false,
+): Outcome {
+  if (locked) {
+    return {
+      op: "read",
+      chip,
+      tone: "warning",
+      title: `${chip} is locked`,
+      details: [
+        "Its lock bits stop it being read, so every byte came back FF. That's in the buffer, and it isn't what's on the chip.",
+        "Only an erase unlocks it, and that takes what's on it too.",
+      ],
+      retry: null,
+    };
+  }
   const details = [`${formatByteCount(length)} from the chip are in the buffer.`];
   if (expected !== null && expected !== length) {
     details.push(
@@ -110,14 +132,34 @@ export function verifyOutcome(chip: string, overrides: Overrides): Outcome {
   };
 }
 
-export function blankOutcome(chip: string, blank: boolean): Outcome {
-  return blank
+export function blankOutcome(chip: string, check: BlankCheck): Outcome {
+  if (check.memory && check.lock_set) {
+    return {
+      op: "blank_check",
+      chip,
+      tone: "warning",
+      title: "Can't tell if the chip is blank",
+      details: [
+        `${chip} reads as blank, but its lock bits are set. A locked chip can read that way with data on it.`,
+        "An erase clears both.",
+      ],
+      retry: null,
+    };
+  }
+  return check.memory
     ? {
         op: "blank_check",
         chip,
         tone: "ok",
         title: "Chip is blank",
-        details: [`${chip} has nothing written to it.`],
+        details: [
+          `${chip} has nothing written to it.`,
+          ...(check.settings_changed
+            ? [
+                "Its fuses or user ID aren't what minipro calls the default. Those are settings, not data.",
+              ]
+            : []),
+        ],
         retry: null,
       }
     : {
@@ -138,7 +180,7 @@ export type BackupResult = Extract<BackupStep, { step: "saved" }>[] | null;
 
 function backupDetails(backup: BackupResult): string[] {
   if (!backup) return [];
-  if (backup.length === 0) return ["The chip was blank before, so there's no backup file."];
+  if (backup.length === 0) return ["The chip read as blank before, so there's no backup file."];
   const files = backup.map(({ path, region }) =>
     `${fileName(path)}${{ code: "", data: " (the EEPROM)", config: " (the fuses)" }[region]}`,
   );
@@ -481,11 +523,25 @@ export function backupFailureOutcome(
     return failureOutcome(op, chip, err, overrides, programmer);
   }
   const label = OP_LABELS[op];
+  const title = `No backup, so nothing was ${op === "write" ? "written" : "erased"}`;
+  if (errorKind(err) === "chip_locked") {
+    return {
+      op,
+      chip,
+      tone: "error",
+      title,
+      details: [
+        `${chip} is locked, so it can't be read and there's no saving what's on it.`,
+        `If you don't need that, press ${label} again and choose "${label} without a backup". ${op === "write" ? "The erase before the write" : "The erase"} takes what's on it for good, and the lock with it.`,
+      ],
+      retry: null,
+    };
+  }
   return {
     op,
     chip,
     tone: "error",
-    title: `No backup, so nothing was ${op === "write" ? "written" : "erased"}`,
+    title,
     details: [
       `burnwright couldn't save what's on ${chip}. ${sentence(plainMessage(err))}`,
       `Some chips can't be read back. If this is one, press ${label} again and choose "${label} without a backup".`,

@@ -751,17 +751,32 @@ fn verify_and_blank_check_are_reads() {
         matches!(&err, EngineError::VerifyFailed(m) if m.contains("0x7")),
         "{err:?}"
     );
-    assert!(!bench.blank_check(&backend, &session, &ctx()).unwrap());
+    assert!(
+        !bench
+            .blank_check(&backend, &session, &ctx())
+            .unwrap()
+            .is_blank()
+    );
 
     // An erased KB9012 reads as zeroes, not 0xFF.
     let blank = Fake::new().images(&[&[0u8; SIZE]]);
     let backend = blank.backend();
     let session = open(&backend);
-    assert!(bench.blank_check(&backend, &session, &ctx()).unwrap());
+    assert!(
+        bench
+            .blank_check(&backend, &session, &ctx())
+            .unwrap()
+            .is_blank()
+    );
     let erased_like_nor = Fake::new().images(&[&[0xFFu8; SIZE]]);
     let backend = erased_like_nor.backend();
     let session = open(&backend);
-    assert!(!bench.blank_check(&backend, &session, &ctx()).unwrap());
+    assert!(
+        !bench
+            .blank_check(&backend, &session, &ctx())
+            .unwrap()
+            .is_blank()
+    );
 }
 
 /// Start a read against a flashrom that hangs after its first progress
