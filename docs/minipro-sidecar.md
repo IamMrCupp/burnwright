@@ -138,6 +138,11 @@ minipro calls it data memory (`-c data`). Two things about it aren't obvious:
 - **Only the bundled 0.7.4 is used.** Upstream #382 and #388 break AVR fuses in
   later versions, reading included. That rules out the T76, and any minipro you
   set yourself.
+- **An erase can change an AVR's fuses.** An ATmega328P at `62`/`D9`/`FF` comes
+  out of an erase on a T48 (firmware 00.1.35) at `62`/`DF`/`F9`, with 0.7.4 and
+  with `3e2f491`. Neither sends those values, so it's probably the programmer's
+  firmware. `change_chip` in `src-tauri/src/commands.rs` reads the fuses after
+  every erase and program write on an AVR, and writes the old ones back.
 
 ## The algorithm file
 

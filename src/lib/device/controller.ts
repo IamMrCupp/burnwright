@@ -40,6 +40,7 @@ import {
   type EngineApi,
   type Fuse,
   type FuseSection,
+  type FuseStep,
   type OperationOptions,
   type Programmer,
   type ProgressEvent,
@@ -63,6 +64,7 @@ import {
   readOutcome,
   verifyOutcome,
   withBackup,
+  withFuses,
   writeOutcome,
   type BackupResult,
 } from "./messages";
@@ -1183,9 +1185,12 @@ export class DeviceController {
     }
     // Where the backup went, for whatever the outcome turns out to be.
     let saved: BackupResult = null;
+    // The same for what an erase did to the fuses.
+    let fuses = null as FuseStep | null;
 
     const options: OperationOptions = {
       onProgress: (event) => {
+        if (event.type === "fuses") fuses = event;
         if (event.type === "backup" && event.step !== "started") {
           // Before the log names it.
           if (event.step === "saved") pathMasker.remember(event.path);
@@ -1282,7 +1287,7 @@ export class DeviceController {
         outcome = await this.readBack(op, chip, region, outcome, options);
       }
     }
-    await this.finish(outcome, lostProgrammer);
+    await this.finish(withFuses(outcome, fuses), lostProgrammer);
   }
 
   /** The operation is over: say how it went, and close or carry on. */

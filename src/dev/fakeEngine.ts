@@ -22,6 +22,7 @@ import type {
   EngineError,
   FuseSection,
   FuseSet,
+  FuseStep,
   InspectEntropy,
   InspectFinding,
   InspectReport,
@@ -53,6 +54,8 @@ export interface FakeSocket {
   eeprom?: Uint8Array;
   /** Its fuses. Without them, reading fails as for a chip minipro has none for. */
   fuses?: FuseSet;
+  /** What's said about the fuses after an erase, or the one before a write. */
+  afterErase?: FuseStep;
   /** Writes and erases don't take: the read-back then fails. */
   writeProtected?: boolean;
   /** Pins that get a logic test wrong, for a logic chip. */
@@ -946,6 +949,7 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
           socket.memory.fill(0xff);
           socket.eeprom?.fill(0xff);
         });
+        if (socket.afterErase) opts.onProgress?.({ type: "fuses", ...socket.afterErase });
       }
       let written = 0;
       await stage("write", eeprom ? "Writing Data" : "Writing Code", "write", true, opts, (fraction) => {
@@ -984,6 +988,7 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
           memory?.fill(0xff, 0, Math.round(memory.length * fraction));
         }
       });
+      if (socket.afterErase) opts.onProgress?.({ type: "fuses", ...socket.afterErase });
     },
 
     async readFuses(part, opts = {}) {

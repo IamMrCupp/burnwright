@@ -9,9 +9,11 @@ import {
   type BackupStep,
   type ChipCheck,
   type EngineErrorKind,
+  type Fuse,
   type FuseFamily,
   type FuseSection,
   type FuseSet,
+  type FuseStep,
   type LogicTest,
   type Programmer,
 } from "../engine";
@@ -499,6 +501,45 @@ export function backupFailureOutcome(
 export function withBackup(outcome: Outcome, backup: BackupResult): Outcome {
   if (!backup || backup.length === 0) return outcome;
   return { ...outcome, details: [...outcome.details, ...backupDetails(backup)] };
+}
+
+const fuseList = (fuses: readonly Fuse[]): string =>
+  joinList(fuses.map((fuse) => `${fuse.name} ${fuseHex(fuse)}`));
+
+/**
+ * `outcome` of a write or erase, with what it did to the fuses. Fuses that
+ * are still wrong, or might be, take a green box away.
+ */
+export function withFuses(outcome: Outcome, fuses: FuseStep | null): Outcome {
+  if (!fuses) return outcome;
+  const flagged = (tone: "warning" | "error", title: string, details: string[]): Outcome => ({
+    ...outcome,
+    ...(outcome.tone !== "error" && { tone, title: `${outcome.title}, but ${title}` }),
+    details: [...details, ...outcome.details],
+  });
+  switch (fuses.step) {
+    case "restored": {
+      const changed = fuses.was.filter((fuse, i) => fuse.value !== fuses.became[i]?.value);
+      return {
+        ...outcome,
+        details: [
+          ...outcome.details,
+          `The erase changed the chip's fuses, so burnwright put them back: ${fuseList(changed)}.`,
+        ],
+      };
+    }
+    case "changed":
+      return flagged("error", "its fuses changed", [
+        `The erase changed them to ${fuseList(fuses.became)}, and they wouldn't go back: ${sentence(plainMessage(fuses.why))}`,
+        `They were ${fuseList(fuses.was)}. Read them under Fuses in the Chip panel, and write those back before you use the chip.`,
+      ]);
+    case "unchecked":
+      return flagged("warning", "its fuses weren't checked", [
+        fuses.was
+          ? `An erase can change them, and burnwright couldn't read them after this one. They were ${fuseList(fuses.was)}: read them under Fuses in the Chip panel and compare.`
+          : "An erase can change them, and burnwright couldn't read them before this one. Check them under Fuses in the Chip panel before you use the chip.",
+      ]);
+  }
 }
 
 export function fusesReadOutcome(chip: string, fuses: FuseSet): Outcome {

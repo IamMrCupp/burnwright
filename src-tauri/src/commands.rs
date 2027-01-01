@@ -48,9 +48,10 @@ use engine::diagnose::Diagnosis;
 use engine::{
     AlgorithmFile, AlgorithmSearch, AlgorithmUser, AttachedProgrammer, BackupReceipt, Bench,
     ChipCatalog, ChipCheck, ChipInfo, ChipList, ChipRead, ChipSearch, DeviceInfo, DeviceState,
-    Engine, EngineError, EngineResult, Fuse, FuseSection, FuseSet, ImageFormat, LogicTest,
-    MemoryKind, MiniproBackend, MiniproBuild, MiniproEngine, MiniproRoutes, MiniproSource,
-    OpContext, Overrides, Probe, Programmer, ProgressEvent, Session, SpiDetect, SpiPins, SpiSpeed,
+    Engine, EngineError, EngineResult, Fuse, FuseFamily, FuseSection, FuseSet, FuseStep,
+    ImageFormat, LogicTest, MemoryKind, MiniproBackend, MiniproBuild, MiniproEngine, MiniproRoutes,
+    MiniproSource, OpContext, Overrides, Probe, Programmer, ProgressEvent, Session, SpiDetect,
+    SpiPins, SpiSpeed,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -394,6 +395,10 @@ struct Extra {
     eeprom: bool,
     /// Fuses this minipro can read.
     fuses: bool,
+    /// Fuses that an erase should leave alone but may not: see
+    /// [`change_chip`]. A PIC's configuration words aren't, since erasing
+    /// those is how the chip works.
+    fuses_should_survive: bool,
 }
 
 /// What the session's chip has beside its main memory, by minipro's
@@ -417,6 +422,7 @@ fn extra_of(backend: &MiniproBackend, session: &Session) -> EngineResult<Extra> 
         .map(|info| Extra {
             eeprom: info.eeprom.is_some(),
             fuses: fuses && info.fuses.is_some(),
+            fuses_should_survive: fuses && info.fuses == Some(FuseFamily::Avr),
         })
         .map_err(|err| {
             EngineError::BackupFailed(format!("couldn't look up what memories {part} has: {err}"))
@@ -424,24 +430,155 @@ fn extra_of(backend: &MiniproBackend, session: &Session) -> EngineResult<Extra> 
 }
 
 /// The receipt a write or erase needs, by what the user chose to do about a
-/// backup.
+/// backup, and the chip's fuses if the change may upset them.
 fn receipt_for(
     choice: BackupChoice,
     kept: &[ChipRead],
     (bench, backend, session): (&Bench, &MiniproBackend, &Session),
     change: Change,
     ctx: &OpContext,
-) -> EngineResult<BackupReceipt> {
+) -> EngineResult<(BackupReceipt, FusesBefore)> {
+    let erases = change != Change::Write(MemoryKind::Data);
     let kept = match choice {
-        BackupChoice::Skip => return bench.waive_with_confirmation(backend, session),
+        BackupChoice::Skip => {
+            let receipt = bench.waive_with_confirmation(backend, session)?;
+            // Going without a backup is for chips that can't be read, so
+            // nothing that goes wrong here stops the change.
+            let avr =
+                erases && extra_of(backend, session).is_ok_and(|extra| extra.fuses_should_survive);
+            let fuses = match avr.then(|| read_fuse_bytes(bench, backend, session, ctx)) {
+                None | Some(Err(EngineError::Unsupported(_))) => FusesBefore::NotAtRisk,
+                Some(Ok(fuses)) => FusesBefore::Known(fuses),
+                Some(Err(_)) => FusesBefore::Unknown,
+            };
+            return Ok((receipt, fuses));
+        }
         BackupChoice::Read => &[],
         BackupChoice::LastRead => kept,
     };
-    let extra = match change {
-        Change::Write(MemoryKind::Data) => Extra::default(),
-        _ => extra_of(backend, session)?,
+    let extra = if erases {
+        extra_of(backend, session)?
+    } else {
+        Extra::default()
     };
-    bench.backup_socketed(backend, session, &change.puts_at_risk(extra), kept, ctx)
+    let receipt =
+        bench.backup_socketed(backend, session, &change.puts_at_risk(extra), kept, ctx)?;
+    // No file: minipro has no fuses for this one after all.
+    let saved = receipt
+        .files()
+        .iter()
+        .find(|file| extra.fuses_should_survive && file.region == MemoryKind::Config);
+    let fuses = match saved {
+        None => FusesBefore::NotAtRisk,
+        Some(file) => {
+            let text = std::fs::read(&file.path).map_err(|err| {
+                EngineError::BackupFailed(format!("couldn't open {}: {err}", file.path.display()))
+            })?;
+            FusesBefore::Known(FuseSet::parse(&text)?.fuses)
+        }
+    };
+    Ok((receipt, fuses))
+}
+
+/// The chip's fuses before a write or erase.
+enum FusesBefore {
+    /// It has none, or the change is supposed to reset them, or can't.
+    NotAtRisk,
+    /// They couldn't be read.
+    Unknown,
+    Known(Vec<Fuse>),
+}
+
+/// The fuse bytes, without the user ID and lock bits.
+fn read_fuse_bytes(
+    bench: &Bench,
+    backend: &MiniproBackend,
+    session: &Session,
+    ctx: &OpContext,
+) -> EngineResult<Vec<Fuse>> {
+    Ok(FuseSet::parse(&bench.read(backend, session, MemoryKind::Config, ctx)?)?.fuses)
+}
+
+/// Back the chip up, run `op`, which writes or erases it, and see that the
+/// fuses came through.
+///
+/// Erasing an ATmega328P on a T48 changes its fuses, with every minipro
+/// tried (#274). An AVR's erase isn't meant to, so whatever they held goes
+/// back. That's as true when `op` fails: minipro erases before it writes.
+/// How it went is sent as a [`ProgressEvent::Fuses`], and the result is
+/// `op`'s either way.
+fn change_chip(
+    choice: BackupChoice,
+    kept: &[ChipRead],
+    on: (&Bench, &MiniproBackend, &Session),
+    change: Change,
+    ctx: &OpContext,
+    op: impl FnOnce(&BackupReceipt) -> EngineResult<()>,
+) -> EngineResult<()> {
+    let (receipt, before) = receipt_for(choice, kept, on, change, ctx)?;
+    let done = op(&receipt);
+    if done.as_ref().is_err_and(never_reached_the_chip) {
+        return done;
+    }
+    let step = match before {
+        FusesBefore::NotAtRisk => None,
+        FusesBefore::Unknown => Some(FuseStep::Unchecked { was: None }),
+        FusesBefore::Known(was) => put_fuses_back(was, on, &receipt, ctx),
+    };
+    if let Some(fuses) = step {
+        ctx.emit(ProgressEvent::Fuses { fuses });
+    }
+    done
+}
+
+/// Whether `err` is from before minipro did anything to the chip.
+fn never_reached_the_chip(err: &EngineError) -> bool {
+    matches!(
+        err,
+        EngineError::NoProgrammer
+            | EngineError::ChipIdMismatch { .. }
+            | EngineError::SizeMismatch { .. }
+            | EngineError::InvalidInput(_)
+            | EngineError::UnknownChip(_)
+            | EngineError::Unsupported(_)
+            | EngineError::BackupRequired(_)
+            | EngineError::Cancelled {
+                device_state: DeviceState::Unchanged,
+                ..
+            }
+    )
+}
+
+/// Write `was` back if the fuses hold something else now. `None` when they
+/// don't. The lock bits are never written.
+fn put_fuses_back(
+    was: Vec<Fuse>,
+    (bench, backend, session): (&Bench, &MiniproBackend, &Session),
+    receipt: &BackupReceipt,
+    ctx: &OpContext,
+) -> Option<FuseStep> {
+    // As for any fuse write, no check is off. And it can still be cancelled:
+    // minipro waits minutes for a programmer that's stopped answering.
+    let ctx = ctx.clone().with_overrides(Overrides::default());
+    if ctx.is_cancelled() {
+        return Some(FuseStep::Unchecked { was: Some(was) });
+    }
+    let Ok(became) = read_fuse_bytes(bench, backend, session, &ctx) else {
+        return Some(FuseStep::Unchecked { was: Some(was) });
+    };
+    if became == was {
+        return None;
+    }
+    let wrote = engine::fuses::check_change(&became, &was)
+        .and_then(|()| backend.write_fuses(session, FuseSection::Fuses, &was, receipt, &ctx));
+    Some(match wrote {
+        Ok(_) => FuseStep::Restored { was, became },
+        Err(err) => FuseStep::Changed {
+            was,
+            became,
+            why: err.to_string(),
+        },
+    })
 }
 
 /// Read `part`'s fuses, user ID and lock bits (`-c config -r -`). Fails with
@@ -648,8 +785,9 @@ where
         sink,
         move |bench, backend, session, ctx| {
             let on = (bench, backend, session);
-            let receipt = receipt_for(backup, &kept, on, Change::Write(kind), ctx)?;
-            bench.write(backend, session, kind, &data, &receipt, ctx)
+            change_chip(backup, &kept, on, Change::Write(kind), ctx, |receipt| {
+                bench.write(backend, session, kind, &data, receipt, ctx)
+            })
         },
     )
     .await
@@ -743,8 +881,9 @@ where
         sink,
         move |bench, backend, session, ctx| {
             let on = (bench, backend, session);
-            let receipt = receipt_for(backup, &kept, on, Change::Erase, ctx)?;
-            bench.erase(backend, session, &receipt, ctx)
+            change_chip(backup, &kept, on, Change::Erase, ctx, |receipt| {
+                bench.erase(backend, session, receipt, ctx)
+            })
         },
     )
     .await
@@ -1709,19 +1848,27 @@ mod tests {
         use crate::session_commands::tests::with_a_flashrom::write_executable;
 
         /// `-r` prints what's in `chip`, `-w` replaces it, `-E` empties it to
-        /// FF. A `fail-read` or `fail-write` file makes that one fail. `-d`
+        /// FF. A `fail-read` or `fail-write` file makes that one fail, the
+        /// write after its erase. `-d`
         /// describes an ATmega328P (with EEPROM, kept in `eeprom`) or a plain
         /// memory, and fails for a `nameless` one. As with the real thing, a
         /// write empties the whole chip first unless it's given `-e`. Fuses
         /// are in `fuses` and `lock`; with a `stuck` file a write of them
-        /// changes nothing and still ends well, as the real one does.
+        /// changes nothing and still ends well, as the real one does. With
+        /// an `erased-fuses` file, an erase leaves the fuses holding that.
         const SCRIPT: &str = r#"#!/bin/sh
 here="${0%/*}"
+erase() {
+  printf '\377\377\377\377' | tee "$here/chip" > "$here/eeprom"
+  if [ -e "$here/erased-fuses" ]; then cp "$here/erased-fuses" "$here/fuses"; fi
+}
 what=chip; name=
 case " $* " in *" -c data "*) what=eeprom; name="-eeprom" ;; esac
 case " $* " in *" --lock "*) section=lock ;; *) section=fuses ;; esac
 case " $* " in
-  *" -c config"*" -r "*) echo read-fuses >> "$here/log"; cat "$here/fuses" "$here/lock" ;;
+  *" -c config"*" -r "*) echo read-fuses >> "$here/log"
+    if [ -e "$here/fail-read-fuses" ]; then echo "Read failed" >&2; exit 1; fi
+    cat "$here/fuses" "$here/lock" ;;
   *" -c config"*" -w "*) echo "write-$section" >> "$here/log"
     if [ -e "$here/stuck" ]; then echo "Fuses verify error!" >&2; cat > /dev/null
     else cat > "$here/$section"; fi ;;
@@ -1736,16 +1883,18 @@ case " $* " in
     if [ -e "$here/fail-read$name" ]; then echo "Read failed" >&2; exit 1; fi
     cat "$here/$what" ;;
   *" -w "*) echo "write$name" >> "$here/log"
-    case " $* " in *" -e "*) ;; *) printf '\377\377\377\377' | tee "$here/chip" > "$here/eeprom" ;; esac
+    case " $* " in *" -e "*) ;; *) erase ;; esac
+    if [ -e "$here/fail-write" ]; then echo "Write failed" >&2; exit 1; fi
     cat > "$here/$what" ;;
-  *" -E "*) echo erase >> "$here/log"
-    printf '\377\377\377\377' | tee "$here/chip" > "$here/eeprom" ;;
+  *" -E "*) echo erase >> "$here/log"; erase ;;
 esac
 "#;
 
         struct Rig {
             dir: tempfile::TempDir,
             ops: DeviceOps,
+            /// What writes and erases said about the fuses.
+            fuse_steps: std::sync::Arc<std::sync::Mutex<Vec<FuseStep>>>,
         }
 
         impl Rig {
@@ -1758,7 +1907,25 @@ esac
                 let ops = DeviceOps::default();
                 ops.set_minipro_path(Some(minipro));
                 ops.set_backup_dir(dir.path().join("backups"));
-                Self { dir, ops }
+                Self {
+                    dir,
+                    ops,
+                    fuse_steps: Default::default(),
+                }
+            }
+
+            fn sink(&self) -> impl Fn(ProgressEvent) + Send + Sync + 'static {
+                let steps = self.fuse_steps.clone();
+                move |event| {
+                    if let ProgressEvent::Fuses { fuses } = event {
+                        steps.lock().unwrap().push(fuses);
+                    }
+                }
+            }
+
+            /// What was said about the fuses since the last time.
+            fn fuse_steps(&self) -> Vec<FuseStep> {
+                std::mem::take(&mut self.fuse_steps.lock().unwrap())
             }
 
             /// With the stand-in in place of burnwright's own minipro, the
@@ -1853,7 +2020,7 @@ esac
                     Overrides::default(),
                     None,
                     "write".into(),
-                    |_| {},
+                    self.sink(),
                 ))
             }
 
@@ -1869,7 +2036,7 @@ esac
                     Overrides::default(),
                     None,
                     "erase".into(),
-                    |_| {},
+                    self.sink(),
                 ))
             }
 
@@ -2087,11 +2254,153 @@ esac
         fn an_erase_backs_up_the_fuses_when_they_can_be_read() {
             let rig = Rig::bundled();
             rig.erase_part(MCU, BackupChoice::Read).unwrap();
-            assert_eq!(rig.ran(), ["read", "read-eeprom", "read-fuses", "erase"]);
+            // And looks at them again after, to find them as they were.
+            assert_eq!(
+                rig.ran(),
+                ["read", "read-eeprom", "read-fuses", "erase", "read-fuses"]
+            );
             assert_eq!(rig.fuse_backups(), [ALL_FUSES]);
+            assert!(rig.fuse_steps().is_empty());
             // A plain memory has none.
             rig.erase(BackupChoice::Read).unwrap();
             assert!(!rig.ran().contains(&"read-fuses".to_string()));
+        }
+
+        const FUSES: &str = "lfuse = 0x62\nhfuse = 0xd9\n";
+        /// What the T48 leaves on an ATmega328P (#274).
+        const ERASED_FUSES: &str = "lfuse = 0x62\nhfuse = 0xdf\n";
+
+        fn fuses(text: &str) -> Vec<Fuse> {
+            FuseSet::parse(text.as_bytes()).unwrap().fuses
+        }
+
+        /// A rig whose erase changes the fuses.
+        fn upsetting() -> Rig {
+            let rig = Rig::bundled();
+            rig.put("erased-fuses", ERASED_FUSES);
+            rig
+        }
+
+        fn restored() -> FuseStep {
+            FuseStep::Restored {
+                was: fuses(FUSES),
+                became: fuses(ERASED_FUSES),
+            }
+        }
+
+        #[test]
+        fn fuses_an_erase_changed_are_put_back() {
+            let rig = upsetting();
+            rig.put("lock", "lock = 0xfc\n");
+            rig.erase_part(MCU, BackupChoice::Read).unwrap();
+            let after = ["erase", "read-fuses", "write-fuses", "verify-fuses"];
+            assert_eq!(rig.ran()[3..], after);
+            assert_eq!(rig.get("fuses"), FUSES);
+            assert_eq!(rig.get("lock"), "lock = 0xfc\n", "not ours to write");
+            assert_eq!(rig.fuse_steps(), [restored()]);
+
+            // A program write erases first; an EEPROM write doesn't.
+            rig.write_kind(MCU, MemoryKind::Code, "new!", BackupChoice::Read)
+                .unwrap();
+            assert_eq!(
+                (rig.chip(), rig.get("fuses")),
+                (b"new!".into(), FUSES.into())
+            );
+            assert_eq!(rig.fuse_steps(), [restored()]);
+            rig.ran();
+            rig.write_kind(MCU, MemoryKind::Data, "keys", BackupChoice::Read)
+                .unwrap();
+            assert_eq!(rig.ran(), ["read-eeprom", "write-eeprom"]);
+            assert!(rig.fuse_steps().is_empty());
+        }
+
+        #[test]
+        fn fuses_are_put_back_after_a_write_that_failed_too() {
+            let rig = upsetting();
+            rig.put("fail-write", "");
+            rig.write_kind(MCU, MemoryKind::Code, "new!", BackupChoice::Read)
+                .unwrap_err();
+            assert_eq!(rig.get("fuses"), FUSES);
+            assert_eq!(rig.fuse_steps(), [restored()]);
+        }
+
+        #[test]
+        fn fuses_that_wont_go_back_are_reported_with_what_they_were() {
+            let rig = upsetting();
+            rig.put("stuck", "");
+            rig.erase_part(MCU, BackupChoice::Read).unwrap();
+            let steps = rig.fuse_steps();
+            assert!(
+                matches!(&steps[..], [FuseStep::Changed { was, became, .. }]
+                    if *was == fuses(FUSES) && *became == fuses(ERASED_FUSES)),
+                "{steps:?}"
+            );
+        }
+
+        #[test]
+        fn fuses_are_looked_after_without_a_backup_when_they_can_be_read() {
+            let rig = upsetting();
+            rig.erase_part(MCU, BackupChoice::Skip).unwrap();
+            assert_eq!(rig.get("fuses"), FUSES);
+            assert_eq!(rig.fuse_steps(), [restored()]);
+            assert!(rig.fuse_backups().is_empty());
+
+            rig.ran();
+            rig.put("fail-read-fuses", "");
+            rig.erase_part(MCU, BackupChoice::Skip).unwrap();
+            assert_eq!(rig.ran(), ["read-fuses", "erase"]);
+            assert_eq!(rig.fuse_steps(), [FuseStep::Unchecked { was: None }]);
+        }
+
+        #[test]
+        fn nothing_more_is_done_to_the_chip_after_a_cancel() {
+            let rig = upsetting();
+            let backend = minipro_backend(&rig.ops).unwrap();
+            let session = backend.socket_session(&rig.ops.xgecu(), MCU).unwrap();
+            let bench = rig.ops.bench();
+            let ctx = OpContext::new().with_progress(rig.sink());
+            let run = |state| {
+                change_chip(
+                    BackupChoice::Skip,
+                    &[],
+                    (&bench, &backend, &session),
+                    Change::Erase,
+                    &ctx,
+                    |_| {
+                        ctx.cancel_handle().cancel();
+                        Err(EngineError::Cancelled {
+                            operation: engine::Operation::Erase,
+                            device_state: state,
+                        })
+                    },
+                )
+                .unwrap_err()
+            };
+            run(DeviceState::MayBeInconsistent);
+            assert_eq!(rig.ran(), ["read-fuses"]);
+            assert_eq!(
+                rig.fuse_steps(),
+                [FuseStep::Unchecked {
+                    was: Some(fuses(FUSES))
+                }]
+            );
+            run(DeviceState::Unchanged);
+            assert!(rig.fuse_steps().is_empty(), "the chip wasn't touched");
+        }
+
+        #[test]
+        fn fuse_steps_reach_the_frontend_as_flat_events() {
+            let fuses = FuseStep::Unchecked {
+                was: Some(fuses("lfuse = 0x62\n")),
+            };
+            assert_eq!(
+                serde_json::to_value(ProgressEvent::Fuses { fuses }).unwrap(),
+                serde_json::json!({
+                    "type": "fuses",
+                    "step": "unchecked",
+                    "was": [{ "name": "lfuse", "value": 0x62, "digits": 2 }],
+                })
+            );
         }
 
         #[test]
