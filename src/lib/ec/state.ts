@@ -338,6 +338,7 @@ function applyProgress(state: EcState, event: ProgressEvent): EcState {
       );
     // Part of a write or erase on the Programmer bench.
     case "backup":
+    case "fuses":
       return state;
   }
 }

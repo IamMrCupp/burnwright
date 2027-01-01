@@ -110,7 +110,7 @@ Flash chips and eMMCs don't get the buttons, even where minipro lists extra
 memory for them. On those it's one-time registers — a write there is permanent
 — so burnwright leaves it alone.
 
-None of this has met a real microcontroller yet. If you try it, use one you
+It's been tried on one ATmega328P, on a T48. If you try another, use one you
 can afford to lose and [say how it went](testing-on-hardware.md).
 
 ### Fuses and lock bits
@@ -129,17 +129,24 @@ bits, it doesn't know what they mean.
   out is erasing all of it.
 - **PICs don't have separate lock bits.** Code protection is part of the
   configuration words.
+- **An erase can change an AVR's fuses.** On a T48 it turns an ATmega328P's
+  hfuse from `D9` to `DF` and its efuse from `FF` to `F9`. burnwright reads an
+  AVR's fuses after every erase and program write, and if they've changed it
+  puts back what was there and says so. The lock bits it leaves alone.
 - **Erasing a PIC resets its configuration words**, and so does writing its
   program. They're in the backup, so write them again afterwards.
 - **There's no way past a chip ID mismatch here.** Reads and writes have one.
   Fuses don't.
 - **Not on a T76.** The minipro that drives it gets AVR fuses wrong. The same
-  goes for a minipro you've set yourself: burnwright only uses its own.
+  goes for a minipro you've set yourself: burnwright only uses its own. On
+  either of those it can't check an AVR's fuses after an erase, so check them
+  yourself.
 - **Some chips aren't covered.** minipro has no fuse details for a couple of
   hundred PICs and a few AVRs and AT89s, and burnwright says so when you read
   one.
 
-Nobody's tried any of this on a real chip yet. Start with one you can lose.
+One ATmega328P has had its fuses read and written on a T48. Nobody's tried lock
+bits, a PIC or an AT89 on a real chip yet. Start with one you can lose.
 
 ### The backup
 

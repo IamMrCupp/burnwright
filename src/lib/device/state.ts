@@ -936,6 +936,9 @@ function applyProgress(state: DeviceState, event: ProgressEvent): DeviceState {
         `${label}: done${took}`,
       );
     }
+    // The outcome says it.
+    case "fuses":
+      return state;
     case "backup": {
       const next: DeviceState = running
         ? {

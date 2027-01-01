@@ -7,7 +7,7 @@ import {
   type FakeEngineOptions,
   type FakeSocket,
 } from "../../dev/fakeEngine";
-import type { DeviceInfo, Diagnosis } from "../engine";
+import type { DeviceInfo, Diagnosis, FuseStep } from "../engine";
 import { DeviceController } from "./controller";
 import { confirmCopy } from "./messages";
 import { recentStore } from "./recent";
@@ -3201,6 +3201,75 @@ describe("fuses and lock bits", () => {
     await controller.readFuses();
     expect(fake.calls.some((c) => c.command === "readFuses")).toBe(false);
     expect(state().fuses).toBeNull();
+  });
+
+  describe("after an erase", () => {
+    const was = held().fuses;
+    const became = [byte("lfuse", 0x62), byte("hfuse", 0xdf)];
+    const after = (afterErase: FuseStep, more: Partial<FakeSocket> = {}) =>
+      rig({
+        files: { "/new.bin": ramp(16, 5) },
+        socket: { chip: MCU, memory: ramp(16), fuses: held(), afterErase, ...more },
+      });
+
+    it("says it put back the ones that changed, and only those", async () => {
+      const { controller, state, idle } = await after({ step: "restored", was, became });
+      controller.run("erase");
+      controller.confirm();
+      await idle();
+      expect(state().outcome).toMatchObject({ tone: "ok", title: `Erased ${MCU}` });
+      expect(last(state().outcome!.details)).toBe(
+        "The erase changed the chip's fuses, so burnwright put them back: hfuse 0xD9.",
+      );
+    });
+
+    it("isn't green when they wouldn't go back, and says what they were", async () => {
+      const { controller, state, idle } = await after({
+        step: "changed",
+        was,
+        became,
+        why: "verification failed",
+      });
+      controller.run("erase");
+      controller.confirm();
+      await idle();
+      expect(state().outcome).toMatchObject({
+        tone: "error",
+        title: `Erased ${MCU}, but its fuses changed`,
+      });
+      const text = state().outcome!.details.join(" ");
+      expect(text).toContain("to lfuse 0x62 and hfuse 0xDF, and they wouldn't go back: Verification failed.");
+      expect(text).toContain("They were lfuse 0x62 and hfuse 0xD9.");
+    });
+
+    it("warns when they couldn't be checked", async () => {
+      for (const before of [was, null]) {
+        const { controller, state, idle } = await after({ step: "unchecked", was: before });
+        controller.run("erase");
+        controller.confirm();
+        await idle();
+        expect(state().outcome).toMatchObject({
+          tone: "warning",
+          title: `Erased ${MCU}, but its fuses weren't checked`,
+        });
+        expect(state().outcome!.details[0].includes("hfuse 0xD9")).toBe(before !== null);
+      }
+    });
+
+    it("keeps a failed write's own words, and adds the fuses", async () => {
+      const { controller, state, dialogs, idle } = await after(
+        { step: "restored", was, became },
+        { writeProtected: true },
+      );
+      dialogs.open.mockResolvedValue("/new.bin");
+      await controller.openFile();
+      controller.run("write");
+      controller.confirm();
+      await idle();
+      expect(state().outcome?.tone).toBe("error");
+      expect(state().outcome?.title).not.toContain("fuses");
+      expect(state().outcome?.details.join(" ")).toContain("burnwright put them back: hfuse 0xD9.");
+    });
   });
 
   it("warns that writing or erasing a PIC resets its configuration words", async () => {

@@ -61,7 +61,7 @@ pub use minipro_backend::MiniproBackend;
 pub use process::{
     CancelHandle, DeviceState, MiniproCommand, MiniproProcess, ProcessError, ProcessOutput,
 };
-pub use progress::{BackupStep, Operation, ProgressEvent, ProgressParser, Stage};
+pub use progress::{BackupStep, FuseStep, Operation, ProgressEvent, ProgressParser, Stage};
 pub use route::{AttachedProgrammer, MiniproBuild, MiniproRoutes};
 
 use std::fmt;

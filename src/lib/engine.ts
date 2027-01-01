@@ -347,7 +347,21 @@ export type ProgressEvent =
   | { type: "warning"; message: string }
   | { type: "error"; message: string }
   /** Where the backup before a write or erase stands. burnwright's own, not minipro's. */
-  | ({ type: "backup" } & BackupStep);
+  | ({ type: "backup" } & BackupStep)
+  /** An erase, or the one before a write, may have changed the fuses. burnwright's own too. */
+  | ({ type: "fuses" } & FuseStep);
+
+/**
+ * How the fuses came out of an erase (mirrors `engine::FuseStep`). `was` is
+ * what they held before it. Nothing is sent when they didn't change.
+ */
+export type FuseStep =
+  /** They had changed to `became`, and hold `was` again. */
+  | { step: "restored"; was: Fuse[]; became: Fuse[] }
+  /** They had changed to `became`, and putting them back failed. */
+  | { step: "changed"; was: Fuse[]; became: Fuse[]; why: string }
+  /** They couldn't be read before it (`was` is `null`) or after. */
+  | { step: "unchecked"; was: Fuse[] | null };
 
 /**
  * A step of the backup before a write or erase (mirrors

@@ -22,7 +22,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::MemoryKind;
+use crate::{Fuse, MemoryKind};
 
 /// The minipro action being run. Lets the parser tell a verify read-back from
 /// a plain read, and tells the process layer whether cancelling can leave the
@@ -113,6 +113,29 @@ pub enum ProgressEvent {
         #[serde(flatten)]
         backup: BackupStep,
     },
+    /// An erase, or the erase before a write, may have changed the chip's
+    /// fuses. From the command layer, not from minipro. Nothing is sent when
+    /// they're as they were.
+    Fuses {
+        #[serde(flatten)]
+        fuses: FuseStep,
+    },
+}
+
+/// How the fuses came out of an erase. `was` is what they held before it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum FuseStep {
+    /// They had changed to `became`, and hold `was` again.
+    Restored { was: Vec<Fuse>, became: Vec<Fuse> },
+    /// They had changed to `became`, and putting them back failed.
+    Changed {
+        was: Vec<Fuse>,
+        became: Vec<Fuse>,
+        why: String,
+    },
+    /// They couldn't be read before it (`was` is `None`) or after.
+    Unchecked { was: Option<Vec<Fuse>> },
 }
 
 /// A step of the backup [`Bench::backup_socketed`](crate::Bench::backup_socketed)
