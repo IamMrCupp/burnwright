@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.2](https://github.com/IamMrCupp/burnwright/compare/v0.38.1...v0.38.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **device:** don't call a locked chip backed up, or an erased one not blank ([c3a99c5](https://github.com/IamMrCupp/burnwright/commit/c3a99c515fe8844dda5171710a7c308ac570b4e7))
+
 ## [0.38.1](https://github.com/IamMrCupp/burnwright/compare/v0.38.0...v0.38.1) (2027-01-01)
 
 
