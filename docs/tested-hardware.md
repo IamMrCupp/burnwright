@@ -33,8 +33,9 @@ tool read back what burnwright wrote. A dash means it wasn't tried.
 | W25Q128JV@SOIC8 | T76, firmware 00.1.17 | Ubuntu 26.04 | Test build before 0.28.0 | Yes | Yes | [#226](https://github.com/IamMrCupp/burnwright/pull/226) | @IamMrCupp |
 | W25Q128JV@SOIC8 | T76, firmware 00.1.17 | Ubuntu 26.04 | 0.37.0 | Yes | Yes | [#267](https://github.com/IamMrCupp/burnwright/pull/267) | @IamMrCupp |
 | W25Q128JV@SOIC8 | T48, firmware 00.1.35 | Ubuntu 26.04 | 0.37.1 | Yes | Yes | [#272](https://github.com/IamMrCupp/burnwright/pull/272) | @IamMrCupp |
-| 24LC256 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Yes | Yes | [#NNN](https://github.com/IamMrCupp/burnwright/pull/NNN) | @IamMrCupp |
-| AT28C64B | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Yes | Yes | [#NNN](https://github.com/IamMrCupp/burnwright/pull/NNN) | @IamMrCupp |
+| 24LC256 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Yes | Yes | [#277](https://github.com/IamMrCupp/burnwright/pull/277) | @IamMrCupp |
+| AT28C64B | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Yes | Yes | [#277](https://github.com/IamMrCupp/burnwright/pull/277) | @IamMrCupp |
+| ATMEGA328P@DIP28 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.1 | Yes | Yes | [#277](https://github.com/IamMrCupp/burnwright/pull/277) | @IamMrCupp |
 
 Everything was written from burnwright's own window. The W25Q128JV rows are all
 one chip in a SOIC-8 adapter; the rest are DIP parts, straight in the socket. A
@@ -49,6 +50,13 @@ few things to know about them:
   3 MHz, and 0.37.1 at the 7.5 MHz it's defaulted to since 0.28.0.
 - **The 24LC256 and AT28C64B were new, blank chips.** Each took an image of
   scrambled data that filled it, and minipro read the same bytes back.
+- **The ATmega328P found a bug.** On 0.38.0 an erase left two of its fuses
+  changed: hfuse went from `D9` to `DF`, and efuse from `FF` to `F9`
+  ([#274](https://github.com/IamMrCupp/burnwright/issues/274)). The erase still
+  does that, but 0.38.1 puts them back. minipro read `62`, `D9` and `FF` after an
+  erase, and again after a program write.
+- **Its EEPROM and a plain fuse write were checked too**, the EEPROM on 0.38.0.
+  Lock bits weren't.
 
 On macOS, a T76 has been found and identified, but only with an empty socket.
 Your chip could be the next row.
@@ -60,7 +68,7 @@ and an empty socket doesn't.
 
 | Chip | Tested as | Programmer | OS | burnwright | Good chip | Empty socket | Report | Tested by |
 |---|---|---|---|---|---|---|---|---|
-| SN74HC00N | 7400 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Passed | Failed, every output | [#NNN](https://github.com/IamMrCupp/burnwright/pull/NNN) | @IamMrCupp |
+| SN74HC00N | 7400 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Passed | Failed, every output | [#277](https://github.com/IamMrCupp/burnwright/pull/277) | @IamMrCupp |
 
 minipro's own test passed the same chip. Nobody's put a chip with a known fault
 through it yet.

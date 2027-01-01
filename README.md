@@ -91,7 +91,7 @@ Yes, on what's been tried — and that's still a short list.
 |---|---|---|
 | **T48** | Ubuntu 26.04 | 16 MiB SPI flash read, erased, written and read back **byte-identical** |
 | **T76** | Ubuntu 26.04 | The same chip, the same round trip, **byte-identical** |
-| **T48** | macOS | I2C and parallel EEPROMs written and read back **byte-identical**; a 74HC00 passed its logic test |
+| **T48** | macOS | I2C and parallel EEPROMs and an ATmega328P written and read back **byte-identical**; a 74HC00 passed its logic test |
 | T76 | macOS | Found and identified; reads ran with an empty socket only |
 | T56, TL866II+, TL866A/CS | — | Nobody's reported yet |
 | Any | Windows | Built and tested in CI, never with a programmer |
