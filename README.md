@@ -65,8 +65,8 @@ what minipro said. No mystery failures.
 And the rest:
 
 - **[Test a logic chip](docs/using.md#test-a-logic-chip)**: pick a 74- or
-  4000-series part and get a verdict, with the wrong pins marked. Nobody's
-  tried it on a real programmer yet.
+  4000-series part and get a verdict, with the wrong pins marked. So
+  far it's been tried on one, a 74HC00.
 - **[Compare two dumps](docs/using.md#compare-two-dumps)**: hold what you just
   read up against a known-good file and step through the differences.
 - **More than one programmer plugged in?** Pick which one to use, and nothing
@@ -91,11 +91,12 @@ Yes, on what's been tried — and that's still a short list.
 |---|---|---|
 | **T48** | Ubuntu 26.04 | 16 MiB SPI flash read, erased, written and read back **byte-identical** |
 | **T76** | Ubuntu 26.04 | The same chip, the same round trip, **byte-identical** |
-| T48, T76 | macOS | Found and identified; reads ran with an empty socket only |
+| **T48** | macOS | I2C and parallel EEPROMs and an ATmega328P written and read back **byte-identical**; a 74HC00 passed its logic test |
+| T76 | macOS | Found and identified; reads ran with an empty socket only |
 | T56, TL866II+, TL866A/CS | — | Nobody's reported yet |
 | Any | Windows | Built and tested in CI, never with a programmer |
 
-That chip was a W25Q128JV in a SOIC-8 adapter. The T76 reads all 16 MiB of it
+The flash was a W25Q128JV in a SOIC-8 adapter. The T76 reads all 16 MiB of it
 in under 4 seconds; the T48 takes about 21, or 7 at its fastest setting.
 
 **So: reads are safe to try on anything.** Before a write or erase, burnwright

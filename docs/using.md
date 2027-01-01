@@ -188,7 +188,8 @@ for each pin, with the wrong ones marked.
   one that's high.
 
 minipro knows 261 kinds. Search by the plain number — `74245`, not `74LS245`.
-No logic chip has been through burnwright on a real programmer yet.
+One's been through burnwright on a real programmer so far, a 74HC00 on a T48:
+it passed, and an empty socket didn't.
 
 ## The hex editor
 
