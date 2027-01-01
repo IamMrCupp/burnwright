@@ -18,7 +18,7 @@ operation that checked out. A dash means nobody's reported either way.
 |---|---|---|---|
 | TL866A / TL866CS | - | - | - |
 | TL866II+ | - | - | - |
-| T48 | - | Works | - |
+| T48 | Works | Works | - |
 | T56 | - | - | - |
 | T76 | - | Works | - |
 
@@ -33,20 +33,37 @@ tool read back what burnwright wrote. A dash means it wasn't tried.
 | W25Q128JV@SOIC8 | T76, firmware 00.1.17 | Ubuntu 26.04 | Test build before 0.28.0 | Yes | Yes | [#226](https://github.com/IamMrCupp/burnwright/pull/226) | @IamMrCupp |
 | W25Q128JV@SOIC8 | T76, firmware 00.1.17 | Ubuntu 26.04 | 0.37.0 | Yes | Yes | [#267](https://github.com/IamMrCupp/burnwright/pull/267) | @IamMrCupp |
 | W25Q128JV@SOIC8 | T48, firmware 00.1.35 | Ubuntu 26.04 | 0.37.1 | Yes | Yes | [#272](https://github.com/IamMrCupp/burnwright/pull/272) | @IamMrCupp |
+| 24LC256 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Yes | Yes | [#NNN](https://github.com/IamMrCupp/burnwright/pull/NNN) | @IamMrCupp |
+| AT28C64B | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Yes | Yes | [#NNN](https://github.com/IamMrCupp/burnwright/pull/NNN) | @IamMrCupp |
 
-All four used the same chip in a SOIC-8 adapter, and all were erased and
-written from burnwright's own window. A few things to know about them:
+Everything was written from burnwright's own window. The W25Q128JV rows are all
+one chip in a SOIC-8 adapter; the rest are DIP parts, straight in the socket. A
+few things to know about them:
 
 - **The 0.37 rows are a backup and restore.** burnwright read the chip, saved it
   as the backup, wrote a changed image, then wrote the backup back. Both times
   the chip ended up byte-identical to a copy taken before the test.
 - **The other tool was minipro on the command line**, not Xgpro. So they prove
   burnwright's part, and nobody's checked minipro's against Xgpro yet.
-- **The T48's two rows ran at different speeds.** 0.27.0 wrote at 3 MHz, and
-  0.37.1 at the 7.5 MHz it's defaulted to since 0.28.0.
+- **The T48's two W25Q128JV rows ran at different speeds.** 0.27.0 wrote at
+  3 MHz, and 0.37.1 at the 7.5 MHz it's defaulted to since 0.28.0.
+- **The 24LC256 and AT28C64B were new, blank chips.** Each took an image of
+  scrambled data that filled it, and minipro read the same bytes back.
 
-On macOS, a T48 and a T76 have been found and identified, but only with an
-empty socket. Your chip could be the next row.
+On macOS, a T76 has been found and identified, but only with an empty socket.
+Your chip could be the next row.
+
+### Logic chips
+
+There's nothing on these to read back, so the check is that a good chip passes
+and an empty socket doesn't.
+
+| Chip | Tested as | Programmer | OS | burnwright | Good chip | Empty socket | Report | Tested by |
+|---|---|---|---|---|---|---|---|---|
+| SN74HC00N | 7400 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Passed | Failed, every output | [#NNN](https://github.com/IamMrCupp/burnwright/pull/NNN) | @IamMrCupp |
+
+minipro's own test passed the same chip. Nobody's put a chip with a known fault
+through it yet.
 
 ## Adding a row
 
