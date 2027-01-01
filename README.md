@@ -91,7 +91,7 @@ Yes, on what's been tried — and that's still a short list.
 |---|---|---|
 | **T48** | Ubuntu 26.04 | 16 MiB SPI flash read, erased, written and read back **byte-identical** |
 | **T76** | Ubuntu 26.04 | The same chip, the same round trip, **byte-identical** |
-| **T48** | macOS | I2C and parallel EEPROMs and an ATmega328P written and read back **byte-identical**; a 74HC00 passed its logic test |
+| **T48** | macOS | I2C and parallel EEPROMs, an ATmega328P and a PIC16F628A written and read back **byte-identical**; a 74HC00 passed its logic test |
 | T76 | macOS | Found and identified; reads ran with an empty socket only |
 | T56, TL866II+, TL866A/CS | — | Nobody's reported yet |
 | Any | Windows | Built and tested in CI, never with a programmer |
@@ -102,8 +102,8 @@ in under 4 seconds; the T48 takes about 21, or 7 at its fastest setting.
 **So: reads are safe to try on anything.** Before a write or erase, burnwright
 reads the chip and saves what was on it — copy the ones you care about
 somewhere else.
-Microcontroller EEPROM, fuses and lock bits have been tried on one chip, an
-ATmega328P on a T48. The Laptop EC bench hasn't met a real board.
+Microcontroller EEPROM and fuses have been tried on two chips, an ATmega328P and
+a PIC16F628A on a T48, and lock bits on the ATmega. The Laptop EC bench hasn't met a real board.
 
 Got a programmer or chip that isn't in
 [the table](docs/tested-hardware.md)? The read test takes five minutes and
