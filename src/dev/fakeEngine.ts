@@ -56,7 +56,10 @@ export interface FakeSocket {
   fuses?: FuseSet;
   /** What's said about the fuses after an erase, or the one before a write. */
   afterErase?: FuseStep;
-  /** Its lock bits stop it being read: every byte comes back `FF`. An erase clears them. */
+  /**
+   * It can't be read: every byte comes back `FF`, as off an AVR, or `00` if
+   * it's a PIC. An erase unlocks it.
+   */
   locked?: boolean;
   /** Writes and erases don't take: the read-back then fails. */
   writeProtected?: boolean;
@@ -618,6 +621,9 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
     return (socket.eeprom ??= new Uint8Array(selected.info.eeprom ?? 0).fill(0xff));
   }
 
+  /** What a locked `part` answers a read with. */
+  const lockedByte = (part: string) => (find(part)?.info.fuses === "pic" ? 0 : 0xff);
+
   /** All of one memory, as a read gives it. */
   async function readChip(
     part: string,
@@ -628,7 +634,9 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
     await stage("read", kind === "data" ? "Reading Data" : "Reading Code", "read", false, opts);
     const memory = memoryOf(socket, selected, kind);
     const size = kind === "data" ? selected.info.eeprom : selected.info.memory?.bytes;
-    const data = new Uint8Array(size ?? memory.length).fill(0xff);
+    const data = new Uint8Array(size ?? memory.length).fill(
+      socket.locked ? lockedByte(part) : 0xff,
+    );
     if (!socket.locked) data.set(memory.subarray(0, data.length));
     return data;
   }
@@ -677,6 +685,9 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
       const path = `${FAKE_BACKUPS}/chip-${name}-20261229T08000${backups}Z${suffix}.bin`;
       fake.saved[path] = Uint8Array.from(data);
       opts.onProgress?.({ type: "backup", step: "saved", path, region });
+      if (region === "data" && lockedByte(part) === 0 && data.every((byte) => byte === 0)) {
+        opts.onProgress?.({ type: "read_locked", reads_as: 0, sure: false });
+      }
     }
   }
 
@@ -935,7 +946,14 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
       const earlier = lastReads.filter((k) => k.part === part && k.kind !== kind);
       lastReads = [];
       const data = await readChip(part, kind, opts);
-      if (fake.socket?.locked) opts.onProgress?.({ type: "read_locked" });
+      const reads_as = lockedByte(part);
+      if (fake.socket?.locked) {
+        opts.onProgress?.({
+          type: "read_locked",
+          reads_as,
+          sure: reads_as === 0xff || kind === "code",
+        });
+      }
       lastReads = [...earlier, { part, kind, data }];
       return Array.from(data);
     },

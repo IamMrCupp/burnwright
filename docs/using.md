@@ -111,8 +111,8 @@ Flash chips and eMMCs don't get the buttons, even where minipro lists extra
 memory for them. On those it's one-time registers — a write there is permanent
 — so burnwright leaves it alone.
 
-It's been tried on an ATmega328P and a PIC16F628A, on a T48. If you try another, use one you
-can afford to lose and [say how it went](testing-on-hardware.md).
+It's been tried on an ATmega328P and a PIC16F628A, on a T48. If you try another,
+use one you can afford to lose and [say how it went](testing-on-hardware.md).
 
 ### Fuses and lock bits
 
@@ -147,8 +147,9 @@ bits, it doesn't know what they mean.
   one.
 
 One ATmega328P has had its fuses and lock bits written on a T48, and come back
-from being locked. A PIC16F628A has had its configuration word written, but not
-its code protection. Nobody's tried an AT89 yet. Start with one you can lose.
+from being locked. A PIC16F628A has been through the same with its configuration
+word and code protection. Nobody's tried an AT89 yet. Start with one you can
+lose.
 
 ### The backup
 
@@ -159,12 +160,14 @@ Every write and erase starts with one. If it fails, the chip isn't touched.
   burnwright can't tell two chips of the same part apart: swap one for another
   and you need to read the new one yourself.
 - **A blank chip leaves no file.** There's nothing on it to lose.
-- **A locked chip can't be backed up**, so burnwright stops. A locked AVR doesn't
-  refuse a read, it hands back `FF` for every byte and looks blank. If you don't
-  need what's on it, go ahead without a backup: the erase unlocks it. burnwright
-  only knows this about AVRs, and only with the minipro it comes with. On a T76,
-  or for a PIC or AT89 with its protection on, a backup can be worthless and
-  nothing will say so.
+- **A locked chip can't be backed up**, so burnwright stops. These chips don't
+  refuse a read: a locked AVR hands back `FF` for every byte and looks blank, and
+  a code-protected PIC hands back `00`. If you don't need what's on it, go ahead
+  without a backup: the erase unlocks it.
+- **Some locked chips get past that**, and then a backup can be worthless with
+  nothing to say so: an AVR on a T76 or with a minipro you've set yourself, a PIC
+  that's only protected in part, and any AT89. A PIC's EEPROM that's all `00`
+  gets saved with a warning, because that can be real data.
 - **Write without a backup** is there for parts that can't be read back. It's
   asked for each time, never remembered.
 - **It covers what's about to change.** Writing a program or erasing backs up a
