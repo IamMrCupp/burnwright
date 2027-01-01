@@ -82,7 +82,8 @@ Want to know what you've got? Press **Inspect** —
 before you touch the chip.
 
 To clear a chip without writing one, it's **Erase**, then **Blank check** to
-prove it. **Check chip** reads the ID and changes nothing — handy for "is it
+prove it. Blank means the memories: fuses and a user ID are settings, and don't
+count as data. **Check chip** reads the ID and changes nothing — handy for "is it
 seated?"
 
 **If something doesn't add up, burnwright stops.** A chip ID that isn't the
@@ -126,7 +127,7 @@ bits, it doesn't know what they mean.
 
 - **Lock bits have a button of their own**, and a fuse write never touches
   them. Once they're set the chip can't be read back, and usually the only way
-  out is erasing all of it.
+  out is erasing all of it. An erase does unlock an ATmega328P.
 - **PICs don't have separate lock bits.** Code protection is part of the
   configuration words.
 - **An erase can change an AVR's fuses.** On a T48 it turns an ATmega328P's
@@ -145,8 +146,9 @@ bits, it doesn't know what they mean.
   hundred PICs and a few AVRs and AT89s, and burnwright says so when you read
   one.
 
-One ATmega328P has had its fuses read and written on a T48. Nobody's tried lock
-bits, a PIC or an AT89 on a real chip yet. Start with one you can lose.
+One ATmega328P has had its fuses and lock bits written on a T48, and come back
+from being locked. Nobody's tried a PIC or an AT89 on a real chip yet. Start with
+one you can lose.
 
 ### The backup
 
@@ -157,6 +159,12 @@ Every write and erase starts with one. If it fails, the chip isn't touched.
   burnwright can't tell two chips of the same part apart: swap one for another
   and you need to read the new one yourself.
 - **A blank chip leaves no file.** There's nothing on it to lose.
+- **A locked chip can't be backed up**, so burnwright stops. A locked AVR doesn't
+  refuse a read, it hands back `FF` for every byte and looks blank. If you don't
+  need what's on it, go ahead without a backup: the erase unlocks it. burnwright
+  only knows this about AVRs, and only with the minipro it comes with. On a T76,
+  or for a PIC or AT89 with its protection on, a backup can be worthless and
+  nothing will say so.
 - **Write without a backup** is there for parts that can't be read back. It's
   asked for each time, never remembered.
 - **It covers what's about to change.** Writing a program or erasing backs up a

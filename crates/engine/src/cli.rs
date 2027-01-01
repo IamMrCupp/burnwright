@@ -490,16 +490,21 @@ impl Engine for MiniproEngine {
         Ok(())
     }
 
-    fn blank_check(&self, part: &str, ctx: &OpContext) -> EngineResult<bool> {
+    fn blank_check(&self, part: &str, ctx: &OpContext) -> EngineResult<BlankCheck> {
         let args = self.chip_args(part, &["-b"], false, ctx)?;
         match self.run_raw(Operation::BlankCheck, args, None, ctx) {
-            Ok(_) => Ok(true),
-            Err(ProcessError::Failed { ref stderr, .. })
-                if stderr_lines(stderr).iter().any(|l| is_not_blank(l)) =>
-            {
-                Ok(false)
+            // Ending well doesn't make it blank: see `BlankCheck::parse`.
+            Ok(output) => BlankCheck::parse(&output.stderr).ok_or_else(|| {
+                EngineError::Minipro("minipro didn't say whether the chip is blank".into())
+            }),
+            Err(err) => {
+                if let ProcessError::Failed { ref stderr, .. } = err
+                    && let Some(check) = BlankCheck::parse(stderr)
+                {
+                    return Ok(check);
+                }
+                Err(self.engine_error(err))
             }
-            Err(err) => Err(self.engine_error(err)),
         }
     }
 
@@ -941,15 +946,71 @@ fn parse_detected_id(lines: &[String]) -> Option<String> {
     })
 }
 
-/// Lines a blank check prints when the chip isn't blank (`verify_page_file`,
-/// `verify_fuses` and the PLD branch of `action_verify` in `main.c`).
-fn is_not_blank(line: &str) -> bool {
-    let l = line.to_ascii_lowercase();
-    l.starts_with("verification failed")
-        || l.starts_with("this device is not blank")
-        || l.starts_with("user id section is not blank")
-        || l.starts_with("fuse bits aren't in their default value")
-        || l.starts_with("lock bits aren't in their default value")
+/// What a blank check found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlankCheck {
+    /// Every memory reads as erased.
+    pub memory: bool,
+    /// The lock bits aren't what minipro takes for their default. A locked
+    /// chip can read as erased with data on it, so `memory` proves nothing.
+    pub lock_set: bool,
+    /// The fuses or user ID aren't what minipro takes for their default.
+    /// They're settings: a chip fresh from the factory can have this (#279).
+    pub settings_changed: bool,
+}
+
+impl BlankCheck {
+    /// For a chip with nothing but memory to look at.
+    pub fn of_memory(blank: bool) -> Self {
+        Self {
+            memory: blank,
+            lock_set: false,
+            settings_changed: false,
+        }
+    }
+
+    /// Whether the chip is known to have nothing on it.
+    pub fn is_blank(self) -> bool {
+        self.memory && !self.lock_set
+    }
+
+    /// From what `-b` printed: `verify_page_file`, `verify_fuses` and the PLD
+    /// branch of `action_verify` in `main.c`. `None` when a memory it started
+    /// on never got a verdict, or it started on none.
+    ///
+    /// The exit code can't be used. It's a failure for a blank chip with its
+    /// fuses set, and `verify_fuses` overwrites what came before it: a chip
+    /// with data on it and default fuses ends well.
+    fn parse(stderr: &str) -> Option<Self> {
+        let lines = stderr_lines(stderr);
+        let has = |start: &str| {
+            lines
+                .iter()
+                .any(|line| line.to_ascii_lowercase().starts_with(start))
+        };
+        if has("verification failed") || has("this device is not blank") {
+            return Some(Self::of_memory(false));
+        }
+        let blank = lines
+            .iter()
+            .filter(|line| {
+                let line = line.to_ascii_lowercase();
+                line.ends_with("memory section is blank.") || line == "this device is blank."
+            })
+            .count();
+        let started = ProgressParser::parse_all(Operation::BlankCheck, stderr.as_bytes())
+            .iter()
+            .filter(|event| matches!(event, ProgressEvent::StageStarted { .. }))
+            .count();
+        let lock_set = has("lock bits aren't in their default value");
+        let settings_changed =
+            has("fuse bits aren't in their default value") || has("user id section is not blank");
+        (blank > 0 && blank >= started).then_some(Self {
+            memory: true,
+            lock_set,
+            settings_changed,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -1449,13 +1510,40 @@ mod tests {
     }
 
     #[test]
-    fn blank_check_markers() {
-        assert!(is_not_blank(
-            "Verification failed at address 0x0000: File=0xFF, Device=0x00"
-        ));
-        assert!(is_not_blank("This device is not blank."));
-        assert!(is_not_blank("Fuse bits aren't in their default value!"));
-        assert!(!is_not_blank("Code memory section is blank."));
+    fn blank_is_about_the_memories() {
+        const CODE: &str = "Code memory section is blank.";
+        const FULL: &str = "Verification failed at address 0x0000: File=0xFF, Device=0x00";
+        let parse = |lines: &[&str]| BlankCheck::parse(&lines.join("\n"));
+        let full = Some(BlankCheck::of_memory(false));
+        assert_eq!(parse(&[CODE]), Some(BlankCheck::of_memory(true)));
+        assert_eq!(
+            parse(&["This device is blank."]),
+            Some(BlankCheck::of_memory(true))
+        );
+        assert_eq!(parse(&["This device is not blank."]), full);
+        // The EEPROM counts as much as the program.
+        assert_eq!(parse(&[CODE, FULL]), full);
+        assert_eq!(parse(&[FULL, "Data memory section is blank."]), full);
+        for line in [
+            "Fuse bits aren't in their default value!",
+            "User ID section is not blank!",
+        ] {
+            let check = parse(&[CODE, line]).unwrap();
+            assert!(check.is_blank() && check.settings_changed, "{line}");
+        }
+        let locked = parse(&[CODE, "Lock bits aren't in their default value!"]).unwrap();
+        assert!(locked.memory && !locked.is_blank());
+        // Nothing about a memory: it never got that far.
+        assert_eq!(parse(&["Overcurrent protection!"]), None);
+        // Or not as far as the second one.
+        let cut_short = [
+            "Reading Code...  OK",
+            CODE,
+            "Reading Data...  25%",
+            "IO error",
+        ];
+        assert_eq!(parse(&cut_short), None);
+        assert_eq!(parse(&["Fuse bits aren't in their default value!"]), None);
     }
 
     #[test]

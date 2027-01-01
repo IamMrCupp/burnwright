@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChipCheck, DeviceInfo } from "../engine";
 import {
   backupFailureOutcome,
+  blankOutcome,
   checkOutcome,
   confirmCopy,
   failureOutcome,
@@ -29,6 +30,23 @@ const idError = (found: string) => ({
   kind: "chip_id_mismatch",
   message: `chip ID mismatch: expected 0xEF4016, found ${found}`,
   device_state: null,
+});
+
+describe("a blank check", () => {
+  const check = { memory: true, lock_set: false, settings_changed: false };
+
+  it("goes by the memories, and mentions settings without calling them data", () => {
+    expect(blankOutcome("A", check)).toMatchObject({ tone: "ok", title: "Chip is blank" });
+    const set = blankOutcome("A", { ...check, settings_changed: true });
+    expect(set).toMatchObject({ tone: "ok", title: "Chip is blank" });
+    expect(set.details.join(" ")).toContain("Those are settings, not data.");
+    expect(blankOutcome("A", { ...check, memory: false }).title).toBe("Chip is not blank");
+  });
+
+  it("doesn't call a chip with its lock bits set blank", () => {
+    const locked = blankOutcome("A", { ...check, lock_set: true });
+    expect(locked).toMatchObject({ tone: "warning", title: "Can't tell if the chip is blank" });
+  });
 });
 
 describe("a chip ID that is all ones or all zeros", () => {

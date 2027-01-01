@@ -29,7 +29,7 @@ use crate::bench::BackupReceipt;
 use crate::cli::ChipId;
 use crate::fuses::{Fuse, FuseSection};
 use crate::route::{self, MiniproRoutes};
-use crate::{Engine, EngineError, EngineResult, MemoryKind, MiniproEngine, OpContext};
+use crate::{BlankCheck, Engine, EngineError, EngineResult, MemoryKind, MiniproEngine, OpContext};
 
 /// The minipro CLI as a [`Backend`].
 #[derive(Debug, Clone)]
@@ -259,7 +259,7 @@ impl Backend for MiniproBackend {
             .verify(&session.target().part, region, data, ctx)
     }
 
-    fn blank_check(&self, session: &Session, ctx: &OpContext) -> EngineResult<bool> {
+    fn blank_check(&self, session: &Session, ctx: &OpContext) -> EngineResult<BlankCheck> {
         self.session_engine(session)?
             .blank_check(&session.target().part, ctx)
     }

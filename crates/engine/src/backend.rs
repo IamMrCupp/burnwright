@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{EngineError, EngineResult, MemoryKind, OpContext};
+use crate::{BlankCheck, EngineError, EngineResult, MemoryKind, OpContext};
 
 /// Which tool does the device work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -339,10 +339,10 @@ pub trait Backend: Send + Sync {
 
     /// Whether the chip is erased. The default reads the main region and
     /// checks every byte against [`Capabilities::erased`].
-    fn blank_check(&self, session: &Session, ctx: &OpContext) -> EngineResult<bool> {
+    fn blank_check(&self, session: &Session, ctx: &OpContext) -> EngineResult<BlankCheck> {
         let erased = self.capabilities(session.target()).erased;
         let chip = self.read(session, MemoryKind::Code, ctx)?;
-        Ok(chip.iter().all(|&b| b == erased))
+        Ok(BlankCheck::of_memory(chip.iter().all(|&b| b == erased)))
     }
 }
 

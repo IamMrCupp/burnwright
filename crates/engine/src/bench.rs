@@ -41,7 +41,7 @@ use crate::backend::{
 };
 use crate::process::{CancelHandle, DeviceState};
 use crate::progress::{BackupStep, Operation, ProgressEvent};
-use crate::{EngineError, EngineResult, MemoryKind, OpContext, Overrides};
+use crate::{BlankCheck, EngineError, EngineResult, MemoryKind, OpContext, Overrides};
 
 /// Why a backup was skipped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -379,7 +379,7 @@ impl Bench {
             "blank check",
             backend,
         )?;
-        if !backend.blank_check(session, ctx)? {
+        if !backend.blank_check(session, ctx)?.is_blank() {
             return Err(EngineError::BackupRequired(
                 "the chip isn't blank, so back it up or confirm writing over it".into(),
             ));
@@ -503,7 +503,7 @@ impl Bench {
         backend: &dyn Backend,
         session: &Session,
         ctx: &OpContext,
-    ) -> EngineResult<bool> {
+    ) -> EngineResult<BlankCheck> {
         same_backend(backend, session)?;
         let caps = backend.capabilities(session.target());
         require(caps.ops.blank_check, "blank check", backend)?;
@@ -1479,9 +1479,9 @@ mod tests {
         let fake = FakeBackend::ec();
         let (_dir, bench, session) = setup(&fake, ec_target());
         let ctx = OpContext::new();
-        assert!(!bench.blank_check(&fake, &session, &ctx).unwrap());
+        assert!(!bench.blank_check(&fake, &session, &ctx).unwrap().is_blank());
         fake.chip.lock().unwrap().iter_mut().for_each(|b| *b = 0x00);
-        assert!(bench.blank_check(&fake, &session, &ctx).unwrap());
+        assert!(bench.blank_check(&fake, &session, &ctx).unwrap().is_blank());
     }
 
     #[test]

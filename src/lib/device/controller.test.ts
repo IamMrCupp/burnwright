@@ -2884,7 +2884,44 @@ describe("the backup before a write or erase", () => {
     });
     await go("write");
     expect(backups()).toEqual([]);
-    expect(said()).toContain("The chip was blank before, so there's no backup file.");
+    expect(said()).toContain("The chip read as blank before, so there's no backup file.");
+  });
+
+  it("never says a locked chip is backed up or blank", async () => {
+    const { go, controller, idle, said, state, fake, backups } = await rig();
+    fake.socket!.locked = true;
+    for (const [op, title] of [
+      ["write", "No backup, so nothing was written"],
+      ["erase", "No backup, so nothing was erased"],
+    ] as const) {
+      await go(op);
+      expect(state().outcome).toMatchObject({ tone: "error", title });
+      expect(said()).toContain("is locked, so it can't be read");
+      expect(fake.socket?.memory).toEqual(OLD);
+    }
+    expect(backups()).toEqual([]);
+
+    controller.run("blank_check");
+    await idle();
+    expect(state().outcome?.title).toBe("Can't tell if the chip is blank");
+
+    controller.run("erase");
+    controller.confirmWithoutBackup();
+    await idle();
+    expect(state().outcome).toMatchObject({ tone: "ok", title: "Erased EEPROM16" });
+    controller.run("blank_check");
+    await idle();
+    expect(state().outcome?.title).toBe("Chip is blank");
+  });
+
+  it("says so when a read came back blank off a locked chip", async () => {
+    const { controller, idle, state } = await rig({
+      socket: { ...socketWith("EEPROM16", OLD), locked: true },
+    });
+    controller.run("read");
+    if (state().confirm) controller.confirm();
+    await idle();
+    expect(state().outcome).toMatchObject({ tone: "warning", title: "EEPROM16 is locked" });
   });
 
   it("opens a backup from its folder and never saves over it", async () => {

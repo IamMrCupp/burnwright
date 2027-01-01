@@ -190,6 +190,12 @@ fn main() {
         ("blank_check_blank", blank_check_blank),
         ("blank_check_not_blank", blank_check_not_blank),
         (
+            "blank_check_not_blank_that_ends_well",
+            blank_check_not_blank_that_ends_well,
+        ),
+        ("blank_check_erased_avr", blank_check_erased_avr),
+        ("blank_check_locked_avr", blank_check_locked_avr),
+        (
             "blank_check_error_is_an_error",
             blank_check_error_is_an_error,
         ),
@@ -972,7 +978,8 @@ fn overrides_pass_minus_y_and_minus_s() {
     let fake = Fake::new("override-rest").stdout(b"x");
     let engine = fake.engine();
     engine.read(PART, MemoryKind::Code, &both()).unwrap();
-    engine.blank_check(PART, &both()).unwrap();
+    // This minipro says nothing about the chip, so there's no answer either.
+    engine.blank_check(PART, &both()).unwrap_err();
     engine.erase(PART, &both()).unwrap();
     assert_eq!(
         fake.calls(),
@@ -1253,7 +1260,7 @@ fn verify_mismatch_is_verify_failed() {
 
 fn blank_check_blank() {
     let fake = Fake::new("blank").fixture("t48_blank_check.stderr");
-    assert!(fake.engine().blank_check(PART, &ctx()).unwrap());
+    assert!(fake.engine().blank_check(PART, &ctx()).unwrap().is_blank());
     assert_eq!(fake.calls(), vec![args(&["-p", PART, "-b"])]);
 }
 
@@ -1261,7 +1268,32 @@ fn blank_check_not_blank() {
     let fake = Fake::new("not-blank")
         .fixture("t48_not_blank.stderr")
         .exit("1");
-    assert!(!fake.engine().blank_check(PART, &ctx()).unwrap());
+    assert!(!fake.engine().blank_check(PART, &ctx()).unwrap().is_blank());
+}
+
+/// minipro 0.7.4 on a chip with a program and its fuses at their defaults:
+/// it finds the program, then loses that result to the fuse check's.
+fn blank_check_not_blank_that_ends_well() {
+    let fake = Fake::new("not-blank-ok").fixture("t48_not_blank.stderr");
+    assert!(!fake.engine().blank_check(PART, &ctx()).unwrap().is_blank());
+}
+
+/// An ATmega328P on a T48, just erased and with its fuses as they come.
+fn blank_check_erased_avr() {
+    let fake = Fake::new("blank-avr")
+        .fixture("t48_blank_check_avr.stderr")
+        .exit("1");
+    let check = fake.engine().blank_check(PART, &ctx()).unwrap();
+    assert!(check.is_blank() && check.settings_changed, "{check:?}");
+}
+
+/// The same chip, locked with a program on it. Its memories read as blank.
+fn blank_check_locked_avr() {
+    let fake = Fake::new("locked-avr")
+        .fixture("t48_blank_check_avr_locked.stderr")
+        .exit("1");
+    let check = fake.engine().blank_check(PART, &ctx()).unwrap();
+    assert!(check.memory && !check.is_blank(), "{check:?}");
 }
 
 fn blank_check_error_is_an_error() {
@@ -1351,7 +1383,12 @@ fn socket_operations_through_the_bench_run_minipro_once_each() {
     let fake = Fake::new("bench-blank").fixture("t48_blank_check.stderr");
     let backend = on(&fake);
     let session = backend.socket_session(&xgecu("T48"), PART).unwrap();
-    assert!(bench.blank_check(&backend, &session, &ctx()).unwrap());
+    assert!(
+        bench
+            .blank_check(&backend, &session, &ctx())
+            .unwrap()
+            .is_blank()
+    );
     assert_eq!(fake.calls(), vec![args(&["-p", PART, "-b"])]);
 
     let fake = Fake::new("bench-erase").fixture("t48_erase.stderr");
@@ -1411,7 +1448,8 @@ fn the_spi_speed_goes_on_every_chip_operation() {
     engine.read(PART, MemoryKind::Code, &fast).unwrap();
     engine.write(PART, MemoryKind::Code, b"x", &fast).unwrap();
     engine.verify(PART, MemoryKind::Code, b"x", &fast).unwrap();
-    engine.blank_check(PART, &fast).unwrap();
+    // This minipro says nothing about the chip, so there's no answer either.
+    engine.blank_check(PART, &fast).unwrap_err();
     engine.erase(PART, &fast).unwrap();
     // Nothing asked for: minipro is left to it.
     engine.erase(PART, &ctx()).unwrap();

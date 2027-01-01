@@ -56,6 +56,8 @@ export interface FakeSocket {
   fuses?: FuseSet;
   /** What's said about the fuses after an erase, or the one before a write. */
   afterErase?: FuseStep;
+  /** Its lock bits stop it being read: every byte comes back `FF`. An erase clears them. */
+  locked?: boolean;
   /** Writes and erases don't take: the read-back then fails. */
   writeProtected?: boolean;
   /** Pins that get a logic test wrong, for a logic chip. */
@@ -627,7 +629,7 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
     const memory = memoryOf(socket, selected, kind);
     const size = kind === "data" ? selected.info.eeprom : selected.info.memory?.bytes;
     const data = new Uint8Array(size ?? memory.length).fill(0xff);
-    data.set(memory.subarray(0, data.length));
+    if (!socket.locked) data.set(memory.subarray(0, data.length));
     return data;
   }
 
@@ -645,6 +647,9 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
       backupFailure = null;
       opts.onProgress?.({ type: "error", message: failure.message });
       throw failure;
+    }
+    if (fake.socket?.locked) {
+      throw engineError("chip_locked", `${part} is locked, so what's on it can't be read`);
     }
     // `failNext` is about the operation, not its backup.
     const failure = nextFailure;
@@ -930,6 +935,7 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
       const earlier = lastReads.filter((k) => k.part === part && k.kind !== kind);
       lastReads = [];
       const data = await readChip(part, kind, opts);
+      if (fake.socket?.locked) opts.onProgress?.({ type: "read_locked" });
       lastReads = [...earlier, { part, kind, data }];
       return Array.from(data);
     },
@@ -948,6 +954,7 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
           if (!live) return;
           socket.memory.fill(0xff);
           socket.eeprom?.fill(0xff);
+          socket.locked = false;
         });
         if (socket.afterErase) opts.onProgress?.({ type: "fuses", ...socket.afterErase });
       }
@@ -973,9 +980,11 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
       fake.calls.push({ command: "blankCheck", part, options: pick(opts) });
       const { socket } = open(part, "-b", opts);
       await stage("blank_check", "Reading Code", "blank check", false, opts);
-      return [socket.memory, socket.eeprom ?? []].every((memory) =>
-        memory.every((byte) => byte === 0xff),
-      );
+      const locked = socket.locked ?? false;
+      const memory =
+        locked ||
+        [socket.memory, socket.eeprom ?? []].every((m) => m.every((byte) => byte === 0xff));
+      return { memory, lock_set: locked, settings_changed: false };
     },
 
     async erase(part, opts = {}) {
@@ -987,6 +996,7 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
         for (const memory of [socket.memory, socket.eeprom]) {
           memory?.fill(0xff, 0, Math.round(memory.length * fraction));
         }
+        if (fraction === 1) socket.locked = false;
       });
       if (socket.afterErase) opts.onProgress?.({ type: "fuses", ...socket.afterErase });
     },

@@ -120,6 +120,9 @@ pub enum ProgressEvent {
         #[serde(flatten)]
         fuses: FuseStep,
     },
+    /// The memory just read came back blank because the chip's lock bits stop
+    /// it being read. From the command layer, not from minipro.
+    ReadLocked,
 }
 
 /// How the fuses came out of an erase. `was` is what they held before it.

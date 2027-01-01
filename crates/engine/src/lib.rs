@@ -48,7 +48,7 @@ pub use chips::{
     ChipCatalog, ChipDetail, ChipEntry, ChipInfo, ChipKind, ChipList, ChipMemory, ChipSearch,
     ChipSocket, MemoryUnit, Programmer,
 };
-pub use cli::{ChipCheck, ChipId, MiniproEngine, PinCheck, SpiDetect, SpiPins};
+pub use cli::{BlankCheck, ChipCheck, ChipId, MiniproEngine, PinCheck, SpiDetect, SpiPins};
 pub use flashrom::{
     FLASHROM_ENV, FlashromBackend, FlashromBinary, FlashromLocateError, FlashromLocator,
     FlashromSource, KB9012_PART,
@@ -161,6 +161,10 @@ pub enum EngineError {
     /// or the file couldn't be saved. Nothing was written to the chip.
     #[error("backup failed: {0}")]
     BackupFailed(String),
+    /// The chip's lock bits stop it being read, so there's no backing it up.
+    /// Nothing was written to it. The payload is the part.
+    #[error("{0} is locked, so what's on it can't be read")]
+    ChipLocked(String),
     /// Two reads of an in-circuit chip differed, so neither is a backup
     /// worth keeping. Usually a loose clip or a firmware still running.
     #[error(
@@ -443,9 +447,9 @@ pub trait Engine {
         data: &[u8],
         ctx: &OpContext,
     ) -> EngineResult<()>;
-    /// Blank-check every memory region of `part` (minipro `-b`). `Ok(false)`
-    /// means the chip isn't blank; `Err` means the check couldn't run.
-    fn blank_check(&self, part: &str, ctx: &OpContext) -> EngineResult<bool>;
+    /// Blank-check every memory region of `part` (minipro `-b`). `Err` means
+    /// the check couldn't run.
+    fn blank_check(&self, part: &str, ctx: &OpContext) -> EngineResult<BlankCheck>;
     /// Erase `part` (minipro `-E`).
     fn erase(&self, part: &str, ctx: &OpContext) -> EngineResult<()>;
     /// Read the JEDEC ID of the 25-series SPI flash in the socket and list
@@ -511,7 +515,7 @@ impl Engine for StubEngine {
     ) -> EngineResult<()> {
         Self::todo("verify")
     }
-    fn blank_check(&self, _part: &str, _ctx: &OpContext) -> EngineResult<bool> {
+    fn blank_check(&self, _part: &str, _ctx: &OpContext) -> EngineResult<BlankCheck> {
         Self::todo("blank_check")
     }
     fn erase(&self, _part: &str, _ctx: &OpContext) -> EngineResult<()> {
