@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.1](https://github.com/IamMrCupp/burnwright/compare/v0.38.0...v0.38.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **device:** put an AVR's fuses back when an erase changes them ([07afd9b](https://github.com/IamMrCupp/burnwright/commit/07afd9bd68894dbbbe1d88772b2176bbaad3fea1))
+
 ## [0.38.0](https://github.com/IamMrCupp/burnwright/compare/v0.37.1...v0.38.0) (2026-12-30)
 
 
