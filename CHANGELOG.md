@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.3](https://github.com/IamMrCupp/burnwright/compare/v0.38.2...v0.38.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **device:** don't call a code-protected PIC backed up ([f6b4457](https://github.com/IamMrCupp/burnwright/commit/f6b4457cf03329ccea3df159a57499e5198eb1c2))
+
 ## [0.38.2](https://github.com/IamMrCupp/burnwright/compare/v0.38.1...v0.38.2) (2027-01-01)
 
 
