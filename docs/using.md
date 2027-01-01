@@ -111,7 +111,7 @@ Flash chips and eMMCs don't get the buttons, even where minipro lists extra
 memory for them. On those it's one-time registers — a write there is permanent
 — so burnwright leaves it alone.
 
-It's been tried on one ATmega328P, on a T48. If you try another, use one you
+It's been tried on an ATmega328P and a PIC16F628A, on a T48. If you try another, use one you
 can afford to lose and [say how it went](testing-on-hardware.md).
 
 ### Fuses and lock bits
@@ -147,8 +147,8 @@ bits, it doesn't know what they mean.
   one.
 
 One ATmega328P has had its fuses and lock bits written on a T48, and come back
-from being locked. Nobody's tried a PIC or an AT89 on a real chip yet. Start with
-one you can lose.
+from being locked. A PIC16F628A has had its configuration word written, but not
+its code protection. Nobody's tried an AT89 yet. Start with one you can lose.
 
 ### The backup
 
