@@ -67,8 +67,10 @@ few things to know about them:
   without a backup, and the blank check passes after the erase.
 - **The PIC16F628A's EEPROM and configuration word were checked too.** An EEPROM
   write left the program alone. An erase put the configuration word back to
-  `3FFF`, and the backup had the one from before. Code protection hasn't been
-  tried.
+  `3FFF`, and the backup had the one from before. With code protection on
+  (`1EFF`) it read back as all `00`, and an erase turned that off again. 0.38.2
+  and earlier save those zeros and call it a backup
+  ([#286](https://github.com/IamMrCupp/burnwright/issues/286)).
 
 On macOS, a T76 has been found and identified, but only with an empty socket.
 Your chip could be the next row.

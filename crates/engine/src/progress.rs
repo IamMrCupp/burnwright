@@ -120,9 +120,10 @@ pub enum ProgressEvent {
         #[serde(flatten)]
         fuses: FuseStep,
     },
-    /// The memory just read came back blank because the chip's lock bits stop
-    /// it being read. From the command layer, not from minipro.
-    ReadLocked,
+    /// Every byte of the memory just read, or just backed up, is `reads_as`:
+    /// what a locked chip answers instead of refusing. `sure` is whether it
+    /// can't be anything else. From the command layer, not from minipro.
+    ReadLocked { reads_as: u8, sure: bool },
 }
 
 /// How the fuses came out of an erase. `was` is what they held before it.
