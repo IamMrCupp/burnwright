@@ -92,7 +92,7 @@ Yes, on what's been tried — and that's still a short list.
 | **T48** | Ubuntu 26.04 | 16 MiB SPI flash read, erased, written and read back **byte-identical** |
 | **T76** | Ubuntu 26.04 | The same chip, the same round trip, **byte-identical** |
 | **T48** | macOS | I2C and parallel EEPROMs, an ATmega328P and a PIC16F628A written and read back **byte-identical**; a 74HC00 and a 74HC125 passed their logic tests |
-| T76 | macOS | Found and identified; reads ran with an empty socket only |
+| **T76** | macOS | A parallel EEPROM written and read back **byte-identical**, an ATmega328P read, and the same two logic chips passed. It can't read a 24LC256 or a PIC16F628A — [why](docs/t76.md#what-works) |
 | T56, TL866II+, TL866A/CS | — | Nobody's reported yet |
 | Any | Windows | Built and tested in CI, never with a programmer |
 
