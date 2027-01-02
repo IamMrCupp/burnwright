@@ -115,6 +115,24 @@ export function availabilityWarning(
   return `minipro lists ${info.name} for the ${joinList(takers)}, not the ${programmerLabel(programmer)}. It won't stop you, but the operation may fail or misbehave.`;
 }
 
+/** minipro's protocol id for 24-series I2C EEPROMs. */
+const I2C_EEPROM_PROTOCOL = 0x01;
+
+/**
+ * Whether minipro reads this chip as blank whatever's on it, and calls that a
+ * good read: a 24-series EEPROM on a T76 (#293). They have no ID to check, so
+ * nothing else catches it. The engine refuses the same ones.
+ */
+export function readsAsBlank(info: ChipInfo, programmer: Programmer): boolean {
+  return programmer === "t76" && info.protocol === I2C_EEPROM_PROTOCOL;
+}
+
+/** What's known to go wrong with this chip on `programmer`, or `null`. */
+export function knownProblem(info: ChipInfo, programmer: Programmer): string | null {
+  if (!readsAsBlank(info, programmer)) return null;
+  return `Don't back up ${info.name} on a T76. minipro reads 24-series EEPROMs as blank there, whatever's on them, and says the read worked. Use another programmer.`;
+}
+
 /**
  * A memory of the chip the buffer panel can be on: the program (all of a
  * plain memory chip), or a microcontroller's EEPROM.

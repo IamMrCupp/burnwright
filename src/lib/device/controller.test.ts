@@ -506,6 +506,49 @@ function memoryStorage() {
   };
 }
 
+describe("a 24-series EEPROM", () => {
+  const I2C = "24LC256";
+  const on = async (programmer: DeviceInfo | undefined, memory: Uint8Array) => {
+    const rig = setup({
+      ...(programmer && { programmer }),
+      chips: [{ info: fakeChip(I2C, 16, { protocol: 1 }) }],
+      socket: socketWith(I2C, memory),
+      algorithmFiles: [MY_ALGORITHMS],
+      algorithmFile: MY_ALGORITHMS,
+    });
+    await rig.ready(I2C);
+    rig.controller.run("read");
+    await rig.idle();
+    return rig;
+  };
+  const BLANK = new Uint8Array(16).fill(0xff);
+
+  it("is never called a good read on a T76 when it comes back blank", async () => {
+    const { state } = await on(T76, BLANK);
+    expect(state().outcome).toMatchObject({
+      tone: "warning",
+      title: `Don't trust this read of ${I2C}`,
+    });
+    for (const op of ["write", "erase", "verify", "blank_check"] as const) {
+      const { enabled, reason } = operationAvailability(state(), op);
+      expect(enabled).toBe(false);
+      expect(reason).toContain("reads 24-series EEPROMs as blank on a T76");
+    }
+    expect(operationAvailability(state(), "check").enabled).toBe(true);
+  });
+
+  it("gets an ordinary read on a T76 if bytes do come back", async () => {
+    const { state } = await on(T76, ramp(16));
+    expect(state().outcome).toMatchObject({ tone: "ok", title: `Read ${I2C}` });
+  });
+
+  it("is like any other chip on a T48", async () => {
+    const { state } = await on(undefined, BLANK);
+    expect(state().outcome?.tone).toBe("ok");
+    expect(operationAvailability(state(), "erase").enabled).toBe(true);
+  });
+});
+
 describe("algorithm file", () => {
   const t76 = (options: FakeEngineOptions = {}) => ({
     programmer: T76,

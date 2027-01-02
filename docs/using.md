@@ -168,6 +168,10 @@ Every write and erase starts with one. If it fails, the chip isn't touched.
   nothing to say so: an AVR on a T76 or with a minipro you've set yourself, a PIC
   that's only protected in part, and any AT89. A PIC's EEPROM that's all `00`
   gets saved with a warning, because that can be real data.
+- **A 24-series EEPROM on a T76 can't be backed up.** minipro reads them as blank
+  there, whatever's on them. burnwright warns you when you pick one, won't call
+  an all-`FF` read a good one, and won't write, erase, verify or blank check it.
+  [What else doesn't work on a T76](t76.md#what-works).
 - **Write without a backup** is there for parts that can't be read back. It's
   asked for each time, never remembered.
 - **It covers what's about to change.** Writing a program or erasing backs up a

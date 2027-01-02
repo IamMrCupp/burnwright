@@ -409,19 +409,8 @@ struct Extra {
 /// it without a word.
 fn extra_of(backend: &MiniproBackend, session: &Session) -> EngineResult<Extra> {
     let fuses = backend.knows_fuses(session)?;
-    let programmer = match session.probe() {
-        Probe::Xgecu { model: Some(model) } => Programmer::from_model(model),
-        _ => None,
-    };
     let part = &session.target().part;
-    backend
-        .engine(session.probe())?
-        .chip_info(
-            // Nothing detected goes to the build that drives a T48.
-            programmer.unwrap_or(Programmer::T48),
-            part,
-            &OpContext::new(),
-        )
+    info_of(backend, session)
         .map(|info| Extra {
             eeprom: info.eeprom.is_some(),
             fuses: fuses && info.fuses.is_some(),
@@ -431,6 +420,39 @@ fn extra_of(backend: &MiniproBackend, session: &Session) -> EngineResult<Extra> 
         .map_err(|err| {
             EngineError::BackupFailed(format!("couldn't look up what memories {part} has: {err}"))
         })
+}
+
+/// The programmer the session is on. Nothing detected goes to the build that
+/// drives a T48.
+fn programmer_of(session: &Session) -> Programmer {
+    match session.probe() {
+        Probe::Xgecu { model: Some(model) } => Programmer::from_model(model),
+        _ => None,
+    }
+    .unwrap_or(Programmer::T48)
+}
+
+/// minipro's entry for the session's chip.
+fn info_of(backend: &MiniproBackend, session: &Session) -> EngineResult<ChipInfo> {
+    backend.engine(session.probe())?.chip_info(
+        programmer_of(session),
+        &session.target().part,
+        &OpContext::new(),
+    )
+}
+
+/// Refuse what acts on a read of a chip that minipro reads as blank whatever's
+/// on it. Going without a backup doesn't get past this: there's no checking
+/// what a write or erase did either.
+fn refuse_if_it_reads_as_blank(backend: &MiniproBackend, session: &Session) -> EngineResult<()> {
+    let programmer = programmer_of(session);
+    if programmer == Programmer::T76 && info_of(backend, session)?.reads_as_blank_on(programmer) {
+        return Err(EngineError::Unsupported(format!(
+            "minipro reads 24-series EEPROMs as blank on a T76, so there's no checking {} there",
+            session.target().part
+        )));
+    }
+    Ok(())
 }
 
 /// The receipt a write or erase needs, by what the user chose to do about a
@@ -606,6 +628,7 @@ fn change_chip(
     ctx: &OpContext,
     op: impl FnOnce(&BackupReceipt) -> EngineResult<()>,
 ) -> EngineResult<()> {
+    refuse_if_it_reads_as_blank(on.1, on.2)?;
     let (receipt, before) = receipt_for(choice, kept, on, change, ctx)?;
     let done = op(&receipt);
     if done.as_ref().is_err_and(never_reached_the_chip) {
@@ -943,7 +966,10 @@ pub async fn verify(
         overrides.unwrap_or_default(),
         spi_speed,
         channel_sink(on_progress),
-        move |bench, backend, session, ctx| bench.verify(backend, session, kind, &data, ctx),
+        move |bench, backend, session, ctx| {
+            refuse_if_it_reads_as_blank(backend, session)?;
+            bench.verify(backend, session, kind, &data, ctx)
+        },
     )
     .await
 }
@@ -965,7 +991,10 @@ pub async fn blank_check(
         overrides.unwrap_or_default(),
         spi_speed,
         channel_sink(on_progress),
-        move |bench, backend, session, ctx| bench.blank_check(backend, session, ctx),
+        move |bench, backend, session, ctx| {
+            refuse_if_it_reads_as_blank(backend, session)?;
+            bench.blank_check(backend, session, ctx)
+        },
     )
     .await
 }
@@ -2009,6 +2038,7 @@ case " $* " in
   *" -d nameless"*) echo "nothing known" >&2; exit 1 ;;
   *" -d ATMEGA"*) printf 'Name: ATMEGA328P\nMemory: 4 Bytes + 4 Bytes\nProtocol: 0x1d\n' >&2 ;;
   *" -d PIC"*) printf 'Name: PIC16F628A\nMemory: 2 Words + 4 Bytes\nProtocol: 0x18\n' >&2 ;;
+  *" -d 24LC"*) printf 'Name: 24LC256\nMemory: 4 Bytes\nProtocol: 0x01\n' >&2 ;;
   *" -d "*) printf 'Name: AT28C64\nMemory: 4 Bytes\nProtocol: 0x06\n' >&2 ;;
   *" -r "*) echo "read$name" >> "$here/log"
     if [ -e "$here/fail-read$name" ]; then echo "Read failed" >&2; exit 1; fi
@@ -2473,6 +2503,27 @@ esac
             rig.ran();
             assert!(!said(&rig, MCU));
             assert_eq!(rig.ran(), ["read"]);
+        }
+
+        #[test]
+        fn a_24_series_eeprom_is_only_read_on_a_t76() {
+            const I2C: &str = "24LC256";
+            let rig = Rig::new();
+            rig.ops.set_programmer("T76");
+            for backup in [BackupChoice::Read, BackupChoice::Skip] {
+                let erase = rig.erase_part(I2C, backup).unwrap_err();
+                let write = rig
+                    .write_kind(I2C, MemoryKind::Code, "new!", backup)
+                    .unwrap_err();
+                assert_eq!([erase.kind, write.kind], ["unsupported"; 2]);
+            }
+            assert!(rig.ran().is_empty() && rig.backups().is_empty());
+            assert_eq!(rig.read(I2C).unwrap(), b"old!");
+
+            // Another chip on the T76, and this one on another programmer.
+            rig.erase_part("AT28C64", BackupChoice::Read).unwrap();
+            rig.ops.set_programmer("T48");
+            rig.erase_part(I2C, BackupChoice::Read).unwrap();
         }
 
         const PIC: &str = "PIC16F628A";

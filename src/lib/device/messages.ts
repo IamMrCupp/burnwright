@@ -134,6 +134,21 @@ export function readOutcome(
   };
 }
 
+/** A read that came back all `FF` from a chip that does that whatever's on it. */
+export function blankReadOutcome(chip: string): Outcome {
+  return {
+    op: "read",
+    chip,
+    tone: "warning",
+    title: `Don't trust this read of ${chip}`,
+    details: [
+      "Every byte came back FF. minipro reads 24-series EEPROMs that way on a T76, whatever's on them, so this says nothing about the chip.",
+      "Read it on another programmer.",
+    ],
+    retry: null,
+  };
+}
+
 export function verifyOutcome(chip: string, overrides: Overrides): Outcome {
   return {
     op: "verify",
