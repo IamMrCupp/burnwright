@@ -20,7 +20,7 @@ operation that checked out. A dash means nobody's reported either way.
 | TL866II+ | - | - | - |
 | T48 | Works | Works | - |
 | T56 | - | - | - |
-| T76 | - | Works | - |
+| T76 | Works | Works | - |
 
 ## Chips
 
@@ -37,6 +37,8 @@ tool read back what burnwright wrote. A dash means it wasn't tried.
 | AT28C64B | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Yes | Yes | [#277](https://github.com/IamMrCupp/burnwright/pull/277) | @IamMrCupp |
 | ATMEGA328P@DIP28 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.1 | Yes | Yes | [#277](https://github.com/IamMrCupp/burnwright/pull/277) | @IamMrCupp |
 | PIC16F628A@DIP18 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.2 | Yes | Yes | [#285](https://github.com/IamMrCupp/burnwright/pull/285) | @IamMrCupp |
+| AT28C64B | T76, firmware 00.1.17 | macOS 27.2.1 | 0.38.3 | Yes | Yes | [#294](https://github.com/IamMrCupp/burnwright/pull/294) | @IamMrCupp |
+| ATMEGA328P@DIP28 | T76, firmware 00.1.17 | macOS 27.2.1 | 0.38.3 | Yes | - | [#294](https://github.com/IamMrCupp/burnwright/pull/294) | @IamMrCupp |
 
 Everything was written from burnwright's own window. The W25Q128JV rows are all
 one chip in a SOIC-8 adapter; the rest are DIP parts, straight in the socket. A
@@ -74,8 +76,17 @@ few things to know about them:
   checked on the same chip: Read says it's locked, and it won't erase it until
   you say to go without a backup.
 
-On macOS, a T76 has been found and identified, but only with an empty socket.
 Your chip could be the next row.
+
+### What didn't work
+
+Both of these were minipro on the command line, on a T76 with firmware 00.1.17.
+Both chips read back right on a T48 afterwards, so it isn't the chips.
+
+- **A 24LC256 reads as blank.** Every byte comes back `FF`, and minipro says the
+  read worked ([#293](https://github.com/IamMrCupp/burnwright/issues/293)). Don't trust a T76 with a 24-series EEPROM yet.
+- **A PIC16F628A doesn't answer.** Its chip ID reads `0x0000`, and minipro stops
+  there.
 
 ### Logic chips
 
@@ -86,6 +97,8 @@ and an empty socket doesn't.
 |---|---|---|---|---|---|---|---|---|
 | SN74HC00N | 7400 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Passed | Failed, every output | [#277](https://github.com/IamMrCupp/burnwright/pull/277) | @IamMrCupp |
 | SN74HC125N | 74125 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.3 | Passed | Failed, every output, in 2 of 8 steps | [#291](https://github.com/IamMrCupp/burnwright/pull/291) | @IamMrCupp |
+| SN74HC00N | 7400 | T76, firmware 00.1.17 | macOS 27.2.1 | 0.38.3 | Passed | Failed, every output (minipro only) | [#294](https://github.com/IamMrCupp/burnwright/pull/294) | @IamMrCupp |
+| SN74HC125N | 74125 | T76, firmware 00.1.17 | macOS 27.2.1 | 0.38.3 | Passed | - | [#294](https://github.com/IamMrCupp/burnwright/pull/294) | @IamMrCupp |
 
 minipro's own test passed both chips, and failed the empty socket the same way
 when it was asked about a 74125. That one's other six steps check outputs that
