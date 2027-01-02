@@ -5,8 +5,8 @@ right commands and handles what comes back. They can't prove a chip ends up
 holding the right bytes. That takes a real programmer, a real chip, and
 someone willing to compare two files.
 
-If that's you: the read test below takes about five minutes and can't hurt the
-chip. Then file a
+If that's you: the read test below takes about five minutes and doesn't change
+what's on the chip. Then file a
 [hardware test report](https://github.com/IamMrCupp/burnwright/issues/new?template=hardware-test.yml).
 What's been tried so far is in [tested-hardware.md](tested-hardware.md).
 
@@ -17,6 +17,10 @@ What's been tried so far is in [tested-hardware.md](tested-hardware.md).
   that file somewhere safe before burnwright touches it.
 - **Read first. Write only to chips you can afford to lose.** A read changes
   nothing on the chip. A write that goes wrong can.
+- **Check the part before you press Read.** The part you pick sets the voltages
+  and which pins they go to, so the wrong one can damage a chip even on a read.
+  Match the full number on the chip and the package, and check which way round
+  it sits in the socket.
 - **Use the socket if you can.** In-circuit reads through a clip fail for
   reasons that have nothing to do with the software: the board powers up, a
   pin is loaded, the clip slips. A clip report is still welcome, but say it
