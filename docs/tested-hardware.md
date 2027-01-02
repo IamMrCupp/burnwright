@@ -87,9 +87,10 @@ and an empty socket doesn't.
 | SN74HC00N | 7400 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Passed | Failed, every output | [#277](https://github.com/IamMrCupp/burnwright/pull/277) | @IamMrCupp |
 | SN74HC125N | 74125 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.3 | Passed | Failed, every output, in 2 of 8 steps | [#291](https://github.com/IamMrCupp/burnwright/pull/291) | @IamMrCupp |
 
-minipro's own test gives the same answers. The 74125's other six
-steps check outputs that should be off, and an empty pin looks the same as one of
-those. Nobody's put a chip with a known fault through it yet.
+minipro's own test passed both chips, and failed the empty socket the same way
+when it was asked about a 74125. That one's other six steps check outputs that
+should be off, and an empty pin looks the same as one of those. Nobody's put a
+chip with a known fault through it yet.
 
 ## Adding a row
 
