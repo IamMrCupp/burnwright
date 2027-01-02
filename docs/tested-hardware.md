@@ -70,7 +70,9 @@ few things to know about them:
   `3FFF`, and the backup had the one from before. With code protection on
   (`1EFF`) it read back as all `00`, and an erase turned that off again. 0.38.2
   and earlier save those zeros and call it a backup
-  ([#286](https://github.com/IamMrCupp/burnwright/issues/286)).
+  ([#286](https://github.com/IamMrCupp/burnwright/issues/286)). 0.38.3 doesn't,
+  checked on the same chip: Read says it's locked, and it won't erase it until
+  you say to go without a backup.
 
 On macOS, a T76 has been found and identified, but only with an empty socket.
 Your chip could be the next row.
@@ -83,9 +85,11 @@ and an empty socket doesn't.
 | Chip | Tested as | Programmer | OS | burnwright | Good chip | Empty socket | Report | Tested by |
 |---|---|---|---|---|---|---|---|---|
 | SN74HC00N | 7400 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Passed | Failed, every output | [#277](https://github.com/IamMrCupp/burnwright/pull/277) | @IamMrCupp |
+| SN74HC125N | 74125 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.3 | Passed | Failed, every output, in 2 of 8 steps | [#291](https://github.com/IamMrCupp/burnwright/pull/291) | @IamMrCupp |
 
-minipro's own test passed the same chip. Nobody's put a chip with a known fault
-through it yet.
+minipro's own test gives the same answers. The 74125's other six
+steps check outputs that should be off, and an empty pin looks the same as one of
+those. Nobody's put a chip with a known fault through it yet.
 
 ## Adding a row
 
