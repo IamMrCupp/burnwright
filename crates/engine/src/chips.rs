@@ -355,6 +355,9 @@ const EEPROM_PROTOCOLS: &[u32] = &[
     0x63, 0x64, 0x65, 0x71, 0x73, 0x84, 0x86,
 ];
 
+/// minipro's protocol id for 24-series I2C EEPROMs.
+const I2C_EEPROM_PROTOCOL: u32 = 0x01;
+
 /// How much EEPROM a chip has, if it has any.
 ///
 /// minipro's `Memory:` line can't say: it prints every extra memory as
@@ -457,6 +460,13 @@ pub struct ChipInfo {
 }
 
 impl ChipInfo {
+    /// Whether minipro reads this chip as blank whatever's on it, and calls
+    /// that a good read: a 24-series EEPROM on a T76 (#293). They have no ID
+    /// to check first, so nothing else catches it.
+    pub fn reads_as_blank_on(&self, programmer: Programmer) -> bool {
+        programmer == Programmer::T76 && self.protocol == Some(I2C_EEPROM_PROTOCOL)
+    }
+
     /// Whether `programmer` takes this chip. `None` when minipro didn't say.
     pub fn is_available_on(&self, programmer: Programmer) -> Option<bool> {
         (!self.available_on.is_empty()).then(|| self.available_on.contains(&programmer))

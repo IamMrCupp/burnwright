@@ -10,6 +10,7 @@ import {
 import type { ChipInfo, Programmer, SpiPins, SpiSpeed } from "../../lib/engine";
 import {
   availabilityWarning,
+  knownProblem,
   memoryDescription,
   memorySummary,
   programmerLabel,
@@ -374,7 +375,9 @@ function AutoResult({
 function ChipDetails({ info, programmer }: { info: ChipInfo; programmer: Programmer }) {
   const socket = socketDescription(info);
   const placement = socketPlacement(info, programmer);
-  const warning = availabilityWarning(info, programmer);
+  const warnings = [availabilityWarning, knownProblem].flatMap(
+    (about) => about(info, programmer) ?? [],
+  );
   return (
     <>
       <dl className="chip-facts">
@@ -423,11 +426,11 @@ function ChipDetails({ info, programmer }: { info: ChipInfo; programmer: Program
           </div>
         ))}
       </dl>
-      {warning && (
-        <p className="notice notice-warning" role="alert">
+      {warnings.map((warning) => (
+        <p key={warning} className="notice notice-warning" role="alert">
           {warning}
         </p>
-      )}
+      ))}
       {info.kind === "logic" && (
         <p className="notice">
           {info.name} is a logic IC. Press Test to check it against its truth table. Make sure

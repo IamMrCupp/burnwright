@@ -25,7 +25,15 @@ import {
   type SpiPins,
   type SpiSpeed,
 } from "../engine";
-import { checkSize, chipListOf, T76_PLACEMENT, type Region, type SizeCheck, type Target } from "./chip";
+import {
+  checkSize,
+  chipListOf,
+  readsAsBlank,
+  T76_PLACEMENT,
+  type Region,
+  type SizeCheck,
+  type Target,
+} from "./chip";
 
 /**
  * What the screen can do to a chip. `check` is the ID and pin-contact test,
@@ -1149,6 +1157,12 @@ export function operationAvailability(state: DeviceState, op: OpKind): Availabil
       : no(`${selected.name} is a logic IC: there is nothing to read, write or erase.`);
   }
   if (op === "test") return no("Only a logic IC has a test.");
+  // A read says so when it comes back blank. The rest would act on it.
+  if (op !== "read" && op !== "check" && readsAsBlank(lookup.info, activeProgrammer(state))) {
+    return no(
+      "minipro reads 24-series EEPROMs as blank on a T76, whatever's on them, so burnwright won't write, erase, verify or blank check one there. Use another programmer.",
+    );
+  }
   if (op === "verify" || op === "write") {
     if (!state.buffer) return no("Open a file or read a chip first: the buffer is empty.");
     if (state.buffer.bytes.length === 0) return no("The buffer has no bytes in it.");

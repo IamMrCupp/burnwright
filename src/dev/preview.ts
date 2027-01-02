@@ -18,6 +18,7 @@
 // firmware. `?also=t76` plugs a second one in beside it, to pick between.
 // `?chip=mcu` puts an ATMEGA328P@DIP28 in the socket instead, which has
 // EEPROM beside its program, and `?chip=logic` a 7400 with a dead output.
+// `?chip=i2c` is an AT24C02 that reads as blank, which a T76 can't be trusted on.
 // The pretend T56 and T76 have no algorithm file until one is chosen
 // ("Choose file…" picks a pretend one; `?algorithms=installed` starts with
 // one where minipro looks).
@@ -157,6 +158,8 @@ export function previewSetup(): {
     socket:
       params.get("chip") === "logic"
         ? { chip: "7400", memory: new Uint8Array(), deadPins: [6] }
+        : params.get("chip") === "i2c"
+        ? { chip: "AT24C02", memory: new Uint8Array(256).fill(0xff) }
         : params.get("chip") === "mcu"
         ? {
             chip: "ATMEGA328P@DIP28",

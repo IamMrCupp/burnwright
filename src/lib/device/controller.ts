@@ -48,11 +48,12 @@ import {
   type SpiPins,
   type SpiSpeed,
 } from "../engine";
-import { isSizeMismatch, regionName, type Region } from "./chip";
+import { isSizeMismatch, readsAsBlank, regionName, type Region } from "./chip";
 import { fingerprint } from "./fingerprint";
 import { fileName, formatByteCount, formatOffset, regionFileName } from "./format";
 import {
   backupFailureOutcome,
+  blankReadOutcome,
   blankOutcome,
   checkOutcome,
   eraseOutcome,
@@ -1216,12 +1217,15 @@ export class DeviceController {
           this.dispatch({ type: "buffer_loaded", bytes, source: { kind: "chip", chip } });
           // Last run's file isn't what's on screen any more.
           if (region === "code") this.settings?.saveLastBuffer({ kind: "unsaved_read", chip });
-          outcome = readOutcome(
-            name,
-            bytes.length,
-            region === "data" ? info.eeprom : (info.memory?.bytes ?? null),
-            readLocked,
-          );
+          outcome =
+            readsAsBlank(info, activeProgrammer(this.state)) && bytes.every((b) => b === 0xff)
+              ? blankReadOutcome(name)
+              : readOutcome(
+                  name,
+                  bytes.length,
+                  region === "data" ? info.eeprom : (info.memory?.bytes ?? null),
+                  readLocked,
+                );
           break;
         }
         case "verify":
