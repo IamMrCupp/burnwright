@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.4](https://github.com/IamMrCupp/burnwright/compare/v0.38.3...v0.38.4) (2027-01-02)
+
+
+### Bug Fixes
+
+* **device:** don't trust a 24-series EEPROM read as blank on a T76 ([16254c3](https://github.com/IamMrCupp/burnwright/commit/16254c31e2b8aabd62e558194e703c6fa46a8c2e))
+
 ## [0.38.3](https://github.com/IamMrCupp/burnwright/compare/v0.38.2...v0.38.3) (2027-01-01)
 
 
