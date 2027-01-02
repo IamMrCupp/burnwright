@@ -958,7 +958,7 @@ function applyProgress(state: DeviceState, event: ProgressEvent): DeviceState {
         "note",
         event.step === "saved"
           ? `${{ code: "Backup", data: "EEPROM backup", config: "Fuse backup" }[event.region]} saved to ${event.path}`
-          : "The chip read back blank, so there's nothing to back up.",
+          : "It read back blank, so there's nothing to back up.",
       );
     }
   }

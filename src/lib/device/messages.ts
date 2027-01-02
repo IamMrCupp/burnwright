@@ -17,6 +17,7 @@ import {
   type FuseStep,
   type LogicTest,
   type Programmer,
+  type ReadLocked,
 } from "../engine";
 import {
   fuseHex,
@@ -79,23 +80,39 @@ function blankIdHint(programmer: string | null): string {
 }
 
 /**
- * A read that worked: `length` bytes are now the buffer. `locked` is whether
- * they're all `FF` because the chip's lock bits stop it being read.
+ * A read that worked: `length` bytes are now the buffer. `locked` is set when
+ * they're all one value, and that's how a locked chip answers.
  */
 export function readOutcome(
   chip: string,
   length: number,
   expected: number | null,
-  locked = false,
+  locked: ReadLocked | null = null,
 ): Outcome {
+  if (locked && !locked.sure) {
+    return {
+      op: "read",
+      chip,
+      tone: "warning",
+      title: `${chip} may be protected`,
+      details: [
+        "Every byte came back 00. That can be real data, and it's also how a PIC reads with its code protection on. burnwright can't tell which this is.",
+      ],
+      retry: null,
+    };
+  }
   if (locked) {
+    const why =
+      locked.reads_as === 0
+        ? "Its code protection stops it being read, so every byte came back 00."
+        : "Its lock bits stop it being read, so every byte came back FF.";
     return {
       op: "read",
       chip,
       tone: "warning",
       title: `${chip} is locked`,
       details: [
-        "Its lock bits stop it being read, so every byte came back FF. That's in the buffer, and it isn't what's on the chip.",
+        `${why} That's in the buffer, and it isn't what's on the chip.`,
         "Only an erase unlocks it, and that takes what's on it too.",
       ],
       retry: null,
@@ -178,9 +195,10 @@ export function blankOutcome(chip: string, check: BlankCheck): Outcome {
  */
 export type BackupResult = Extract<BackupStep, { step: "saved" }>[] | null;
 
-function backupDetails(backup: BackupResult): string[] {
+/** `what` is the chip, or the one memory of it that was backed up. */
+function backupDetails(backup: BackupResult, what: string): string[] {
   if (!backup) return [];
-  if (backup.length === 0) return ["The chip read as blank before, so there's no backup file."];
+  if (backup.length === 0) return [`${what} read as blank before, so there's no backup file.`];
   const files = backup.map(({ path, region }) =>
     `${fileName(path)}${{ code: "", data: " (the EEPROM)", config: " (the fuses)" }[region]}`,
   );
@@ -195,7 +213,7 @@ export function eraseOutcome(chip: string, backup: BackupResult = null): Outcome
     chip,
     tone: "ok",
     title: `Erased ${chip}`,
-    details: backupDetails(backup),
+    details: backupDetails(backup, chip),
     retry: null,
   };
 }
@@ -214,7 +232,7 @@ export function writeOutcome(
       "The size check was off: only the bytes the buffer and the chip both have were written and checked.",
     );
   }
-  details.push(...backupDetails(backup));
+  details.push(...backupDetails(backup, chip));
   return {
     op: "write",
     chip,
@@ -531,7 +549,7 @@ export function backupFailureOutcome(
       tone: "error",
       title,
       details: [
-        `${chip} is locked, so it can't be read and there's no saving what's on it.`,
+        `${chip} is locked or code-protected, so it can't be read and there's no saving what's on it.`,
         `If you don't need that, press ${label} again and choose "${label} without a backup". ${op === "write" ? "The erase before the write" : "The erase"} takes what's on it for good, and the lock with it.`,
       ],
       retry: null,
@@ -556,7 +574,22 @@ export function backupFailureOutcome(
  */
 export function withBackup(outcome: Outcome, backup: BackupResult): Outcome {
   if (!backup || backup.length === 0) return outcome;
-  return { ...outcome, details: [...outcome.details, ...backupDetails(backup)] };
+  return { ...outcome, details: [...outcome.details, ...backupDetails(backup, outcome.chip)] };
+}
+
+/** `outcome` of a write or erase whose EEPROM backup may not be what was there. */
+export function withDoubtfulBackup(outcome: Outcome): Outcome {
+  return {
+    ...outcome,
+    ...(outcome.tone === "ok" && {
+      tone: "warning" as const,
+      title: `${outcome.title}, but the EEPROM backup may be worthless`,
+    }),
+    details: [
+      ...outcome.details,
+      "The EEPROM backup is all 00. That can be real data, and it's also how a PIC reads with its code protection on.",
+    ],
+  };
 }
 
 const fuseList = (fuses: readonly Fuse[]): string =>
@@ -627,7 +660,7 @@ export function fusesWrittenOutcome(
       checked
         ? "burnwright read them back, and they hold what was written."
         : "This chip's lock bits can't be read back, so there's no telling whether they took.",
-      ...backupDetails(backup),
+      ...backupDetails(backup, chip),
     ],
     retry: null,
   };

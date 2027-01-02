@@ -139,9 +139,17 @@ pub struct ChipRead {
     target: TargetSpec,
     region: MemoryKind,
     image: Vec<u8>,
+    blank: bool,
 }
 
 impl ChipRead {
+    /// This read, known to be of an erased memory. For chips that don't erase
+    /// to one repeated byte, which is all [`Bench`] can tell for itself.
+    pub fn known_blank(mut self) -> Self {
+        self.blank = true;
+        self
+    }
+
     /// The bytes that were read.
     pub fn image(&self) -> &[u8] {
         &self.image
@@ -149,7 +157,7 @@ impl ChipRead {
 
     /// Whether this is `region` of the part `session` is on, read through
     /// the same probe. It can't tell two chips of one part number apart.
-    fn is_of(&self, session: &Session, region: MemoryKind) -> bool {
+    pub fn is_of(&self, session: &Session, region: MemoryKind) -> bool {
         self.backend == session.backend()
             && self.probe == *session.probe()
             && self.target == *session.target()
@@ -303,7 +311,9 @@ impl Bench {
         });
         let mut images = Vec::new();
         for &region in regions {
-            let image = match kept.iter().find(|kept| kept.is_of(session, region)) {
+            let kept = kept.iter().find(|kept| kept.is_of(session, region));
+            let known_blank = kept.is_some_and(|kept| kept.blank);
+            let image = match kept {
                 Some(kept) => {
                     info(ctx, "Backup: saving the read already taken of this chip");
                     Cow::Borrowed(kept.image())
@@ -333,13 +343,14 @@ impl Bench {
             if image.is_empty() {
                 return Err(EngineError::BackupFailed("the chip read back empty".into()));
             }
-            images.push((region, image));
+            images.push((region, image, known_blank));
         }
 
         let erased = backend.capabilities(session.target()).erased;
         let (mut files, mut blank) = (Vec::new(), Vec::new());
-        for (region, image) in images {
-            if region != MemoryKind::Config && image.iter().all(|&byte| byte == erased) {
+        for (region, image, known_blank) in images {
+            let blank_now = known_blank || image.iter().all(|&byte| byte == erased);
+            if region != MemoryKind::Config && blank_now {
                 blank.push(region);
             } else {
                 files.push(self.save(session, region, &image)?);
@@ -478,6 +489,7 @@ impl Bench {
             target: session.target().clone(),
             region,
             image: self.read(backend, session, region, ctx)?,
+            blank: false,
         })
     }
 
