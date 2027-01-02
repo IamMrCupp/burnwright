@@ -10,8 +10,8 @@ one: a wrong write to an EC is a laptop that won't start, and writing waits
 until a backup is mandatory and proven.
 
 > **Nobody's run this on a real KB9012 yet.** It's tested against a stand-in
-> flashrom replaying what flashrom 1.8.0 prints. A read can't hurt the chip,
-> but the wiring can — read the checklist.
+> flashrom replaying what flashrom 1.8.0 prints. A read doesn't change what's
+> on the chip, but the wrong wiring can kill it — read the checklist.
 
 ![The Laptop EC bench after a backup, drawn with the preview's pretend chip](images/laptop-ec.png)
 

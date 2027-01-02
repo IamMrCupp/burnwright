@@ -99,15 +99,16 @@ Yes, on what's been tried — and that's still a short list.
 The flash was a W25Q128JV in a SOIC-8 adapter. The T76 reads all 16 MiB of it
 in under 4 seconds; the T48 takes about 21, or 7 at its fastest setting.
 
-**So: reads are safe to try on anything.** Before a write or erase, burnwright
-reads the chip and saves what was on it — copy the ones you care about
-somewhere else.
+**So: start with a read.** It doesn't change what's on the chip. Check you've
+picked the right part first, though — that's what sets the voltages, and the
+wrong ones can damage a chip. Before a write or erase, burnwright reads the chip
+and saves what was on it — copy the ones you care about somewhere else.
 Microcontroller EEPROM and fuses have been tried on two chips, an ATmega328P and
 a PIC16F628A on a T48, and lock bits on the ATmega. The Laptop EC bench hasn't met a real board.
 
 Got a programmer or chip that isn't in
 [the table](docs/tested-hardware.md)? The read test takes five minutes and
-can't hurt the chip.
+doesn't change what's on the chip.
 [Here's how](docs/testing-on-hardware.md) — pass or fail, it's worth
 [reporting](https://github.com/IamMrCupp/burnwright/issues/new?template=hardware-test.yml).
 
