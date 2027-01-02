@@ -89,8 +89,10 @@ and an empty socket doesn't.
 
 minipro's own test passed both chips, and failed the empty socket the same way
 when it was asked about a 74125. That one's other six steps check outputs that
-should be off, and an empty pin looks the same as one of those. Nobody's put a
-chip with a known fault through it yet.
+should be off, and an empty pin looks the same as one of those. An output that's
+on when it shouldn't be does get caught: the 74HC00 has the same pinout and never
+switches off, and tested as a 74125 it fails all six. Nobody's put a chip with a
+known fault through it yet.
 
 ## Adding a row
 
