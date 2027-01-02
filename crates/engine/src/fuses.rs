@@ -47,6 +47,14 @@ impl FuseFamily {
     }
 }
 
+/// Whether `program`, all of a PIC's, is what an erased one reads as. Its
+/// words are 12, 14 or 16 bits wide, and the bits it doesn't have read as 0.
+pub fn is_erased_pic(program: &[u8]) -> bool {
+    [0x0fff_u16, 0x3fff, 0xffff].iter().any(|word| {
+        !program.is_empty() && program.chunks(2).all(|bytes| bytes == word.to_le_bytes())
+    })
+}
+
 /// A part of the fuses that can be written by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -240,6 +248,18 @@ mod tests {
             assert!(!locked(open), "{open:#x}");
         }
         assert!(!FuseSet::default().avr_reads_locked());
+    }
+
+    #[test]
+    fn an_erased_pic_is_all_ones_in_the_bits_it_has() {
+        for erased in [[0xff, 0x0f], [0xff, 0x3f], [0xff, 0xff]] {
+            assert!(is_erased_pic(&erased.repeat(4)), "{erased:?}");
+        }
+        assert!(!is_erased_pic(&[]));
+        assert!(!is_erased_pic(&[0; 8]), "that's a protected one");
+        assert!(!is_erased_pic(&[0xff, 0x3f, 0xff, 0x0f]));
+        assert!(!is_erased_pic(&[0xff, 0x3f, 0x62, 0x00]));
+        assert!(!is_erased_pic(&[0xff, 0x3f, 0xff]));
     }
 
     #[test]

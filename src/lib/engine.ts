@@ -350,8 +350,17 @@ export type ProgressEvent =
   | ({ type: "backup" } & BackupStep)
   /** An erase, or the one before a write, may have changed the fuses. burnwright's own too. */
   | ({ type: "fuses" } & FuseStep)
-  /** The memory just read came back blank because the chip is locked. burnwright's own too. */
-  | { type: "read_locked" };
+  /** The memory just read, or backed up, may be a locked chip's answer. burnwright's own too. */
+  | ({ type: "read_locked" } & ReadLocked);
+
+/**
+ * Every byte read was `reads_as`: what a locked chip answers instead of
+ * refusing. `sure` is whether it can't be anything else.
+ */
+export interface ReadLocked {
+  reads_as: number;
+  sure: boolean;
+}
 
 /**
  * How the fuses came out of an erase (mirrors `engine::FuseStep`). `was` is

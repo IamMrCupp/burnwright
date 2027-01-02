@@ -400,6 +400,8 @@ struct Extra {
     /// [`change_chip`]. A PIC's configuration words aren't, since erasing
     /// those is how the chip works.
     fuses_should_survive: bool,
+    /// It's a PIC: see [`program_of_pic`].
+    pic: bool,
 }
 
 /// What the session's chip has beside its main memory, by minipro's
@@ -424,6 +426,7 @@ fn extra_of(backend: &MiniproBackend, session: &Session) -> EngineResult<Extra> 
             eeprom: info.eeprom.is_some(),
             fuses: fuses && info.fuses.is_some(),
             fuses_should_survive: fuses && info.fuses == Some(FuseFamily::Avr),
+            pic: info.fuses == Some(FuseFamily::Pic),
         })
         .map_err(|err| {
             EngineError::BackupFailed(format!("couldn't look up what memories {part} has: {err}"))
@@ -476,8 +479,19 @@ fn receipt_for(
             Err(err) => return Err(err),
         }
     }
+    if extra.pic {
+        let program = program_of_pic(&kept, (bench, backend, session), ctx)?;
+        kept.retain(|read| !read.is_of(session, MemoryKind::Code));
+        kept.push(program);
+    }
     let receipt =
         bench.backup_socketed(backend, session, &change.puts_at_risk(extra), &kept, ctx)?;
+    if eeprom_backup_is_doubtful(&receipt, backend, session)? {
+        ctx.emit(ProgressEvent::ReadLocked {
+            reads_as: 0,
+            sure: false,
+        });
+    }
     // No file: minipro has no fuses for this one after all.
     let saved = receipt
         .files()
@@ -493,6 +507,68 @@ fn receipt_for(
         }
     };
     Ok((receipt, fuses))
+}
+
+/// A PIC's program, for the backup. Fails when the chip's code protection
+/// stops it being read.
+///
+/// A protected PIC doesn't refuse: it reads as `00`, which would be saved as
+/// if it were the program (#286). Which configuration bits are protection
+/// differs from PIC to PIC, and minipro doesn't say. But nothing but `00` is
+/// nothing but `NOP`, so that's answer enough. One that's only protected in
+/// part gets by.
+fn program_of_pic(
+    kept: &[ChipRead],
+    (bench, backend, session): (&Bench, &MiniproBackend, &Session),
+    ctx: &OpContext,
+) -> EngineResult<ChipRead> {
+    let program = match kept
+        .iter()
+        .find(|read| read.is_of(session, MemoryKind::Code))
+    {
+        Some(read) => read.clone(),
+        None => {
+            // The size override is about the image being written.
+            let reading = ctx.clone().with_overrides(Overrides {
+                ignore_size: false,
+                ..ctx.overrides()
+            });
+            bench.read_kept(backend, session, MemoryKind::Code, &reading)?
+        }
+    };
+    if is_all(program.image(), 0) {
+        return Err(EngineError::ChipLocked(session.target().part.clone()));
+    }
+    Ok(if engine::fuses::is_erased_pic(program.image()) {
+        program.known_blank()
+    } else {
+        program
+    })
+}
+
+/// Whether the EEPROM in this backup is a PIC's and all `00`. That's how a
+/// protected one reads, and it can be real data too.
+fn eeprom_backup_is_doubtful(
+    receipt: &BackupReceipt,
+    backend: &MiniproBackend,
+    session: &Session,
+) -> EngineResult<bool> {
+    let Some(file) = receipt
+        .files()
+        .iter()
+        .find(|file| file.region == MemoryKind::Data)
+    else {
+        return Ok(false);
+    };
+    let image = std::fs::read(&file.path).map_err(|err| {
+        EngineError::BackupFailed(format!("couldn't open {}: {err}", file.path.display()))
+    })?;
+    Ok(is_all(&image, 0) && extra_of(backend, session).is_ok_and(|extra| extra.pic))
+}
+
+/// Whether `image` is nothing but `byte`.
+fn is_all(image: &[u8], byte: u8) -> bool {
+    !image.is_empty() && image.iter().all(|&b| b == byte)
 }
 
 /// The chip's fuses before a write or erase.
@@ -740,11 +816,8 @@ where
         sink,
         move |bench, backend, session, ctx| {
             let read = bench.read_kept(backend, session, kind, ctx)?;
-            if kind != MemoryKind::Config
-                && read.image().iter().all(|&byte| byte == 0xFF)
-                && is_read_locked(bench, backend, session, ctx)
-            {
-                ctx.emit(ProgressEvent::ReadLocked);
+            if let Some(event) = read_locked(read.image(), kind, (bench, backend, session), ctx) {
+                ctx.emit(event);
             }
             Ok(read)
         },
@@ -755,19 +828,37 @@ where
     Ok(image)
 }
 
-/// Whether the chip is an AVR that's locked against reading. `false` when
-/// there's no telling: the read this is about worked either way.
-fn is_read_locked(
-    bench: &Bench,
-    backend: &MiniproBackend,
-    session: &Session,
+/// What there is to say about `image`, just read from `kind`, if the chip may
+/// have been locked against it. `None` when there's no telling: the read
+/// worked either way.
+fn read_locked(
+    image: &[u8],
+    kind: MemoryKind,
+    (bench, backend, session): (&Bench, &MiniproBackend, &Session),
     ctx: &OpContext,
-) -> bool {
-    extra_of(backend, session).is_ok_and(|extra| extra.fuses_should_survive)
+) -> Option<ProgressEvent> {
+    if kind == MemoryKind::Config {
+        return None;
+    }
+    if is_all(image, 0) {
+        return extra_of(backend, session)
+            .is_ok_and(|extra| extra.pic)
+            .then_some(ProgressEvent::ReadLocked {
+                reads_as: 0,
+                // An EEPROM can be all 00. A program can't, and do anything.
+                sure: kind == MemoryKind::Code,
+            });
+    }
+    let locked = is_all(image, 0xFF)
+        && extra_of(backend, session).is_ok_and(|extra| extra.fuses_should_survive)
         && bench
             .read(backend, session, MemoryKind::Config, ctx)
             .and_then(|text| FuseSet::parse(&text))
-            .is_ok_and(|fuses| fuses.avr_reads_locked())
+            .is_ok_and(|fuses| fuses.avr_reads_locked());
+    locked.then_some(ProgressEvent::ReadLocked {
+        reads_as: 0xFF,
+        sure: true,
+    })
 }
 
 /// Write `data` to `kind` memory of `part` (`-w -`); minipro verifies after.
@@ -1917,6 +2008,7 @@ case " $* " in
     cmp -s "$here/wanted" "$here/$section" || { echo "Fuse bits verification error!" >&2; exit 1; } ;;
   *" -d nameless"*) echo "nothing known" >&2; exit 1 ;;
   *" -d ATMEGA"*) printf 'Name: ATMEGA328P\nMemory: 4 Bytes + 4 Bytes\nProtocol: 0x1d\n' >&2 ;;
+  *" -d PIC"*) printf 'Name: PIC16F628A\nMemory: 2 Words + 4 Bytes\nProtocol: 0x18\n' >&2 ;;
   *" -d "*) printf 'Name: AT28C64\nMemory: 4 Bytes\nProtocol: 0x06\n' >&2 ;;
   *" -r "*) echo "read$name" >> "$here/log"
     if [ -e "$here/fail-read$name" ]; then echo "Read failed" >&2; exit 1; fi
@@ -1934,6 +2026,8 @@ esac
             ops: DeviceOps,
             /// What writes and erases said about the fuses.
             fuse_steps: std::sync::Arc<std::sync::Mutex<Vec<FuseStep>>>,
+            /// What reads, writes and erases said about locked chips.
+            locked: std::sync::Arc<std::sync::Mutex<Vec<(u8, bool)>>>,
         }
 
         impl Rig {
@@ -1950,16 +2044,30 @@ esac
                     dir,
                     ops,
                     fuse_steps: Default::default(),
+                    locked: Default::default(),
                 }
             }
 
             fn sink(&self) -> impl Fn(ProgressEvent) + Send + Sync + 'static {
                 let steps = self.fuse_steps.clone();
-                move |event| {
-                    if let ProgressEvent::Fuses { fuses } = event {
-                        steps.lock().unwrap().push(fuses);
+                let locked = self.locked.clone();
+                move |event| match event {
+                    ProgressEvent::Fuses { fuses } => steps.lock().unwrap().push(fuses),
+                    ProgressEvent::ReadLocked { reads_as, sure } => {
+                        locked.lock().unwrap().push((reads_as, sure));
                     }
+                    _ => {}
                 }
+            }
+
+            /// What was said about locked chips since the last time.
+            fn said_locked(&self) -> Vec<(u8, bool)> {
+                std::mem::take(&mut self.locked.lock().unwrap())
+            }
+
+            /// Put `bytes` on the chip, behind minipro's back.
+            fn fill(&self, memory: &str, bytes: &[u8]) {
+                std::fs::write(self.dir.path().join(memory), bytes).unwrap();
             }
 
             /// What was said about the fuses since the last time.
@@ -2035,7 +2143,7 @@ esac
                     Overrides::default(),
                     None,
                     "read".into(),
-                    |_| {},
+                    self.sink(),
                 ))
             }
 
@@ -2343,23 +2451,11 @@ esac
         #[test]
         fn a_blank_read_says_when_the_chip_is_locked() {
             let said = |rig: &Rig, part: &str| {
-                let seen = std::sync::Arc::new(std::sync::Mutex::new(false));
-                let flag = seen.clone();
-                tauri::async_runtime::block_on(read_chip(
-                    &rig.ops,
-                    part.into(),
-                    MemoryKind::Code,
-                    Overrides::default(),
-                    None,
-                    "read".into(),
-                    move |event| {
-                        if event == ProgressEvent::ReadLocked {
-                            *flag.lock().unwrap() = true;
-                        }
-                    },
-                ))
-                .unwrap();
-                *seen.lock().unwrap()
+                rig.said_locked();
+                rig.read(part).unwrap();
+                let said = rig.said_locked();
+                assert!(said.is_empty() || said == [(0xFF, true)], "{said:?}");
+                !said.is_empty()
             };
             let rig = locked();
             assert!(said(&rig, MCU));
@@ -2377,6 +2473,82 @@ esac
             rig.ran();
             assert!(!said(&rig, MCU));
             assert_eq!(rig.ran(), ["read"]);
+        }
+
+        const PIC: &str = "PIC16F628A";
+
+        #[test]
+        fn a_protected_pic_is_never_called_backed_up() {
+            // Someone's own minipro too: this one doesn't take the fuses.
+            for rig in [Rig::bundled(), Rig::new()] {
+                rig.fill("chip", &[0; 4]);
+                rig.fill("eeprom", &[0; 4]);
+                let erase = rig.erase_part(PIC, BackupChoice::Read).unwrap_err();
+                let write = rig
+                    .write_kind(PIC, MemoryKind::Code, "new!", BackupChoice::Read)
+                    .unwrap_err();
+                rig.read(PIC).unwrap();
+                let after_a_read = rig.erase_part(PIC, BackupChoice::LastRead).unwrap_err();
+                for err in [erase, write, after_a_read] {
+                    assert_eq!(err.kind, "chip_locked");
+                }
+                assert_eq!(rig.ran(), ["read"; 3]);
+                assert!(rig.backups().is_empty() && rig.fuse_backups().is_empty());
+
+                rig.erase_part(PIC, BackupChoice::Skip).unwrap();
+                assert_eq!(rig.ran(), ["erase"]);
+            }
+        }
+
+        #[test]
+        fn a_pic_with_an_eeprom_of_zeros_is_backed_up_with_a_doubt() {
+            let rig = Rig::bundled();
+            rig.fill("eeprom", &[0; 4]);
+            rig.erase_part(PIC, BackupChoice::Read).unwrap();
+            assert_eq!(rig.ran(), ["read", "read-eeprom", "read-fuses", "erase"]);
+            assert_eq!(rig.backups(), [b"\0\0\0\0", b"old!"]);
+            assert_eq!(rig.said_locked(), [(0, false)]);
+
+            rig.fill("eeprom", &[0; 4]);
+            rig.write_kind(PIC, MemoryKind::Data, "keys", BackupChoice::Read)
+                .unwrap();
+            assert_eq!(rig.said_locked(), [(0, false)]);
+
+            // Nobody else's zeros mean anything.
+            rig.fill("eeprom", &[0; 4]);
+            rig.fill("chip", b"old!");
+            rig.erase_part(MCU, BackupChoice::Read).unwrap();
+            rig.fill("chip", &[0; 4]);
+            rig.erase(BackupChoice::Read).unwrap();
+            assert!(rig.said_locked().is_empty());
+        }
+
+        #[test]
+        fn a_read_of_zeros_off_a_pic_says_what_it_may_be() {
+            let rig = Rig::new();
+            rig.fill("chip", &[0; 4]);
+            rig.fill("eeprom", &[0; 4]);
+            rig.read(PIC).unwrap();
+            rig.read_kind(PIC, MemoryKind::Data).unwrap();
+            assert_eq!(rig.said_locked(), [(0, true), (0, false)]);
+            rig.read("AT28C64").unwrap();
+            rig.fill("chip", b"old!");
+            rig.read(PIC).unwrap();
+            assert!(rig.said_locked().is_empty());
+        }
+
+        #[test]
+        fn a_blank_pic_leaves_no_file_of_its_program() {
+            let rig = Rig::bundled();
+            rig.fill("chip", &[0xFF, 0x3F, 0xFF, 0x3F]);
+            rig.fill("eeprom", &[0xFF; 4]);
+            rig.erase_part(PIC, BackupChoice::Read).unwrap();
+            assert!(rig.backups().is_empty());
+            assert_eq!(rig.fuse_backups().len(), 1);
+            // The same bytes on a plain memory are somebody's data.
+            rig.fill("chip", &[0xFF, 0x3F, 0xFF, 0x3F]);
+            rig.erase(BackupChoice::Read).unwrap();
+            assert_eq!(rig.backups(), [[0xFF, 0x3F, 0xFF, 0x3F]]);
         }
 
         const FUSES: &str = "lfuse = 0x62\nhfuse = 0xd9\n";

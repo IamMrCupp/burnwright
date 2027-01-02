@@ -36,6 +36,7 @@ tool read back what burnwright wrote. A dash means it wasn't tried.
 | 24LC256 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Yes | Yes | [#277](https://github.com/IamMrCupp/burnwright/pull/277) | @IamMrCupp |
 | AT28C64B | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.0 | Yes | Yes | [#277](https://github.com/IamMrCupp/burnwright/pull/277) | @IamMrCupp |
 | ATMEGA328P@DIP28 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.1 | Yes | Yes | [#277](https://github.com/IamMrCupp/burnwright/pull/277) | @IamMrCupp |
+| PIC16F628A@DIP18 | T48, firmware 00.1.35 | macOS 27.2.1 | 0.38.2 | Yes | Yes | [#285](https://github.com/IamMrCupp/burnwright/pull/285) | @IamMrCupp |
 
 Everything was written from burnwright's own window. The W25Q128JV rows are all
 one chip in a SOIC-8 adapter; the rest are DIP parts, straight in the socket. A
@@ -61,7 +62,15 @@ few things to know about them:
   chip was backed up when it wasn't
   ([#278](https://github.com/IamMrCupp/burnwright/issues/278)), and call an
   erased ATmega328P not blank
-  ([#279](https://github.com/IamMrCupp/burnwright/issues/279)).
+  ([#279](https://github.com/IamMrCupp/burnwright/issues/279)). 0.38.2 fixes
+  both, checked on the same chip: it won't erase a locked one until you say to go
+  without a backup, and the blank check passes after the erase.
+- **The PIC16F628A's EEPROM and configuration word were checked too.** An EEPROM
+  write left the program alone. An erase put the configuration word back to
+  `3FFF`, and the backup had the one from before. With code protection on
+  (`1EFF`) it read back as all `00`, and an erase turned that off again. 0.38.2
+  and earlier save those zeros and call it a backup
+  ([#286](https://github.com/IamMrCupp/burnwright/issues/286)).
 
 On macOS, a T76 has been found and identified, but only with an empty socket.
 Your chip could be the next row.

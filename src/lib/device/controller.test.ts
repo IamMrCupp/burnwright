@@ -2884,7 +2884,7 @@ describe("the backup before a write or erase", () => {
     });
     await go("write");
     expect(backups()).toEqual([]);
-    expect(said()).toContain("The chip read as blank before, so there's no backup file.");
+    expect(said()).toContain("EEPROM16 read as blank before, so there's no backup file.");
   });
 
   it("never says a locked chip is backed up or blank", async () => {
@@ -2896,7 +2896,7 @@ describe("the backup before a write or erase", () => {
     ] as const) {
       await go(op);
       expect(state().outcome).toMatchObject({ tone: "error", title });
-      expect(said()).toContain("is locked, so it can't be read");
+      expect(said()).toContain("is locked or code-protected, so it can't be read");
       expect(fake.socket?.memory).toEqual(OLD);
     }
     expect(backups()).toEqual([]);
@@ -2922,6 +2922,51 @@ describe("the backup before a write or erase", () => {
     if (state().confirm) controller.confirm();
     await idle();
     expect(state().outcome).toMatchObject({ tone: "warning", title: "EEPROM16 is locked" });
+  });
+
+  describe("on a PIC", () => {
+    const PIC = "PIC16F628A@DIP18";
+    const pic = (eeprom: number[], locked = false): FakeEngineOptions => ({
+      chips: [{ info: fakeChip(PIC, 16, { eeprom: 4, fuses: "pic" }) }],
+      socket: { chip: PIC, memory: OLD.slice(), eeprom: Uint8Array.from(eeprom), locked },
+    });
+    const on = async (options: FakeEngineOptions) => {
+      const made = setup({ files: { "/image.bin": ramp(16) }, ...options });
+      made.dialogs.open.mockResolvedValue("/image.bin");
+      await made.controller.openFile();
+      await made.ready(PIC);
+      const run = async (op: "read" | "erase") => {
+        made.controller.run(op);
+        if (made.state().confirm) made.controller.confirm();
+        await made.idle();
+        return made.state().outcome;
+      };
+      return { ...made, run };
+    };
+
+    it("never says a protected one is backed up", async () => {
+      const { run, controller, fake } = await on(pic([1, 2, 3, 4], true));
+      expect(await run("erase")).toMatchObject({ title: "No backup, so nothing was erased" });
+      expect(fake.saved).toEqual({});
+
+      const program = await run("read");
+      expect(program).toMatchObject({ tone: "warning", title: `${PIC} is locked` });
+      expect(program?.details.join(" ")).toContain("every byte came back 00");
+      controller.chooseRegion("data");
+      expect(await run("read")).toMatchObject({
+        tone: "warning",
+        title: `${PIC}'s EEPROM may be protected`,
+      });
+    });
+
+    it("backs up an EEPROM of zeros, and says it may not be real", async () => {
+      const { run, fake } = await on(pic([0, 0, 0, 0]));
+      expect(await run("erase")).toMatchObject({
+        tone: "warning",
+        title: `Erased ${PIC}, but the EEPROM backup may be worthless`,
+      });
+      expect(Object.values(fake.saved)).toHaveLength(2);
+    });
   });
 
   it("opens a backup from its folder and never saves over it", async () => {
